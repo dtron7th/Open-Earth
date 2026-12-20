@@ -75,6 +75,13 @@ try {
 
     # 3. Signing key and password from "Open Earth signing key.txt"
     Write-Host ''
+    $have = (gh secret list --repo $repo) -join "`n"
+    $doKey = $true
+    if ($have -match 'OPEN_EARTH_KEYSTORE_PASSWORD') {
+        $a = Read-Host 'The signing key is already on GitHub. Set it again? (y/n)'
+        $doKey = ($a -eq 'y')
+    }
+    if ($doKey) {
     $txt = Choose 'signing key (Open Earth signing key.txt)' (Find-Files 'Open Earth signing key*.txt')
     $lines = Get-Content -Path $txt
     $pw = $null
@@ -87,6 +94,7 @@ try {
     gh secret set OPEN_EARTH_KEYSTORE_PASSWORD --repo $repo --body $pw
     if ($LASTEXITCODE -ne 0) { throw 'Could not set OPEN_EARTH_KEYSTORE_PASSWORD.' }
     Write-Host '  OPEN_EARTH_KEYSTORE_PASSWORD set' -ForegroundColor Green
+    }
 
     # 4. Google Play upload access (optional, same key file as Barn IDE works if it has access to Open Earth)
     Write-Host ''
@@ -97,6 +105,16 @@ try {
         Get-Content -Raw -Path $json | gh secret set PLAY_SERVICE_ACCOUNT_JSON --repo $repo
         if ($LASTEXITCODE -ne 0) { throw 'Could not set PLAY_SERVICE_ACCOUNT_JSON.' }
         Write-Host '  PLAY_SERVICE_ACCOUNT_JSON set' -ForegroundColor Green
+    }
+
+    # 5. Google's scanned 3D cities by default (optional)
+    Write-Host ''
+    $a = Read-Host 'Add the Google 3D key (Google Maps key with Map Tiles API, starts with AIza) now? (y/n)'
+    if ($a -eq 'y') {
+        Write-Host 'Paste the key when GitHub asks for the secret value (it stays hidden), then press Enter.' -ForegroundColor Yellow
+        gh secret set OPEN_EARTH_GOOGLE_MAPS_KEY --repo $repo
+        if ($LASTEXITCODE -ne 0) { throw 'Could not set OPEN_EARTH_GOOGLE_MAPS_KEY.' }
+        Write-Host '  OPEN_EARTH_GOOGLE_MAPS_KEY set' -ForegroundColor Green
     }
 
     Write-Host ''

@@ -15,8 +15,11 @@
 (function () {
     'use strict';
 
-    var GOOGLE_MAPS_KEY = '';
-    var CESIUM_ION_TOKEN = '';
+    // the tablet app's build puts the key from the GitHub secret OPEN_EARTH_GOOGLE_MAPS_KEY (or OPEN_EARTH_CESIUM_TOKEN)
+    // into cesium-local.js, so Google's scanned 3D cities show by default. Never type a key into this file.
+    var BUILT_IN = window.OPEN_EARTH_KEYS || {};
+    var GOOGLE_MAPS_KEY = BUILT_IN.google || '';
+    var CESIUM_ION_TOKEN = GOOGLE_MAPS_KEY ? '' : (BUILT_IN.ion || '');
 
     // a key pasted into the app's own "Google 3D" box is kept in this browser only
     var KEY_NAME = 'Open_Earth_3D_Key', savedKey = '';
