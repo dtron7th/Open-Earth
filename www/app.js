@@ -1,0 +1,276 @@
+/* Open Earth for tablets: the app shell (panels, command bar, status bar).
+   The Earth itself is open-earth.js; this file only talks to it through window.Open_Earth_App. */
+(function () {
+    'use strict';
+    var $ = function (s, root) { return (root || document).querySelector(s); };
+    var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
+    var E = function () { return window.Open_Earth_App; };
+    var store = {
+        get: function (k, d) { try { var v = localStorage.getItem('Open_Earth_App_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+        set: function (k, v) { try { localStorage.setItem('Open_Earth_App_' + k, JSON.stringify(v)); } catch (e) { /* storage is off */ } }
+    };
+    var icon = {
+        pin: '<svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+        clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
+        search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>',
+        run: '<svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>',
+        scan: '<svg viewBox="0 0 24 24"><rect x="8" y="9" width="3" height="7"/><rect x="13" y="6" width="3" height="10"/><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></svg>',
+        x: '<svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>'
+    };
+    var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+
+    // ================= panels and pages =================
+    var side = $('.Side'), agent = $('.Agent');
+    var narrow = function () { return window.innerWidth <= 1000; };
+    var openPanel = function (name) {
+        var already = !side.hidden && store.get('panel') === name;
+        $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.toggle('On', b.dataset.panel === name && !already); });
+        $$('.Panel').forEach(function (p) { p.classList.toggle('On', p.dataset.panel === name); });
+        side.hidden = already; // pressing the open panel's button again closes it, like VS Code
+        if (!side.hidden && narrow()) { toggleAgent(false); } // on a narrow screen only one panel floats at a time
+        store.set('panel', name); store.set('side', !side.hidden);
+        if (!side.hidden && name === 'Scans') { fillScans(); }
+        if (!side.hidden && name === 'Settings') { keyNote(); }
+        $('[data-toggle="side"]').classList.toggle('On', !side.hidden);
+    };
+    var showSide = function (name) { side.hidden = true; openPanel(name); };
+    var toggleAgent = function (on) {
+        agent.hidden = on === undefined ? !agent.hidden : !on;
+        if (!agent.hidden && narrow() && !side.hidden) { side.hidden = true; store.set('side', false); $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); $('[data-toggle="side"]').classList.remove('On'); }
+        store.set('agent', !agent.hidden);
+        $('.Bar_Title [data-toggle="agent"]').classList.toggle('On', !agent.hidden);
+    };
+    var showPage = function (name) {
+        $$('.Activity_Button[data-page]').forEach(function (b) { b.classList.toggle('On', b.dataset.page === name); });
+        $('.Open_Earth_Tab_World').classList.toggle('Open_Earth_Tab_Active', name === 'World');
+        $$('.Page').forEach(function (p) { p.classList.toggle('Open_Earth_Tab_Active', p.dataset.page === name); });
+    };
+    $$('.Activity_Button[data-panel]').forEach(function (b) { b.addEventListener('click', function () { openPanel(b.dataset.panel); }); });
+    $$('.Activity_Button[data-page]').forEach(function (b) { b.addEventListener('click', function () { showPage(b.dataset.page); }); });
+    $$('[data-toggle="agent"]').forEach(function (b) { b.addEventListener('click', function () { toggleAgent(); }); });
+    $('[data-toggle="side"]').addEventListener('click', function () {
+        if (side.hidden) { showSide(store.get('panel', 'Places')); } else { side.hidden = true; store.set('side', false); $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); this.classList.remove('On'); }
+    });
+    // on a narrow screen a floating panel closes when the map is touched
+    $('.Open_Earth_Globe').addEventListener('pointerdown', function () {
+        if (window.innerWidth <= 1000 && !side.hidden) { side.hidden = true; store.set('side', false); $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); $('[data-toggle="side"]').classList.remove('On'); }
+    });
+
+    // ================= layers =================
+    var layers = store.get('layers', { buildings: true, trees: true, labels: true, borders: true });
+    $$('[data-layer]').forEach(function (box) {
+        var name = box.dataset.layer;
+        box.checked = layers[name] !== false;
+        box.addEventListener('change', function () { layers[name] = box.checked; store.set('layers', layers); if (E()) { E().layer(name, box.checked); } });
+    });
+    var setLayer = function (name, on) { var box = $('[data-layer="' + name + '"]'); box.checked = on; box.dispatchEvent(new Event('change')); };
+    var cityButtons = function () {
+        var e = E(), has = !!(e && e.hasGoogle()), google = !!(e && e.isGoogle());
+        $('[data-city="scan"]').classList.toggle('On', !google);
+        $('[data-city="google"]').classList.toggle('On', google);
+        $('[data-city="google"]').disabled = !has;
+        $('[data-note="google"]').hidden = has;
+        modeSoon();
+    };
+    $('[data-city="scan"]').addEventListener('click', function () { if (E()) { E().google(false); } });
+    $('[data-city="google"]').addEventListener('click', function () { if (E()) { E().google(true); } });
+    document.addEventListener('Open_Earth_View', cityButtons);
+
+    // ================= places =================
+    var saved = store.get('saved', []), recent = store.get('recent', []);
+    var FAMOUS = [
+        { name: 'Williamsport scan city', sub: 'Downtown, rebuilt from laser scan', view: { lon: -77.0028, lat: 41.2392, h: 290, heading: -60, pitch: -27 } },
+        { name: 'New York City', search: 'New York City' },
+        { name: 'San Francisco', search: 'San Francisco' },
+        { name: 'London', search: 'London' },
+        { name: 'Paris', search: 'Paris' },
+        { name: 'Tokyo', search: 'Tokyo' },
+        { name: 'Grand Canyon', search: 'Grand Canyon' },
+        { name: 'Mount Everest', search: '27.9881, 86.9250' }
+    ];
+    var go = function (item) {
+        showPage('World');
+        if (!E()) { return; }
+        if (item.view) { E().goToView(item.view); } else if (item.box) { E().flyToBox.apply(null, item.box); } else { E().search(item.search); }
+        if (window.innerWidth <= 1000) { side.hidden = true; $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); }
+    };
+    var row = function (item, sym, remove) {
+        var b = document.createElement('div');
+        b.className = 'Row'; b.setAttribute('role', 'button');
+        b.innerHTML = sym + '<span class="Row_Text"><span class="Row_Name">' + esc(item.name) + '</span>' + (item.sub ? '<span class="Row_Sub">' + esc(item.sub) + '</span>' : '') + '</span>' + (remove ? '<span class="Row_X" role="button" aria-label="Remove">' + icon.x + '</span>' : '');
+        b.addEventListener('click', function (e) {
+            if (remove && e.target.closest('.Row_X')) { remove(); return; }
+            go(item);
+        });
+        return b;
+    };
+    var fillList = function (name, items, sym, removeFrom, empty) {
+        var list = $('[data-list="' + name + '"]');
+        list.innerHTML = '';
+        if (!items.length) { list.innerHTML = '<p class="Empty_Line">' + empty + '</p>'; return; }
+        items.forEach(function (item, i) {
+            list.appendChild(row(item, sym, removeFrom ? function () { removeFrom.splice(i, 1); store.set(name, removeFrom); fillPlaces(); } : null));
+        });
+    };
+    var fillPlaces = function () {
+        fillList('saved', saved, icon.pin, saved, 'No saved views yet');
+        fillList('recent', recent.map(function (t) { return { name: t, search: t }; }), icon.clock, recent, 'Nothing searched yet');
+        fillList('famous', FAMOUS, icon.pin, null, '');
+    };
+    var saveView = function () {
+        if (!E() || !E().isReady()) { return; }
+        var v = E().view(), name = (window.prompt('Name for this view', 'View ' + (saved.length + 1)) || '').trim();
+        if (!name) { return; }
+        saved.unshift({ name: name, sub: v.lat.toFixed(4) + '\u00b0, ' + v.lon.toFixed(4) + '\u00b0', view: v });
+        store.set('saved', saved); fillPlaces();
+    };
+    var addRecent = function (text) {
+        recent = [text].concat(recent.filter(function (t) { return t.toLowerCase() !== text.toLowerCase(); })).slice(0, 8);
+        store.set('recent', recent); fillPlaces();
+    };
+    $('[data-do="save-view"]').addEventListener('click', saveView);
+    fillPlaces();
+
+    // ================= scan cities =================
+    var scanList = null;
+    var fillScans = function () {
+        var list = $('[data-list="scans"]');
+        var draw = function () {
+            list.innerHTML = '';
+            if (!scanList.length) { list.innerHTML = '<p class="Empty_Line">No scan cities in this app yet</p>'; return; }
+            scanList.forEach(function (s) {
+                var b = s.box, km = function (d, lat) { return (d * 111.32 * (lat ? 1 : Math.cos((b[1] + b[3]) / 2 * Math.PI / 180))).toFixed(1); };
+                list.appendChild(row({ name: s.place, sub: km(b[2] - b[0]) + ' \u00d7 ' + km(b[3] - b[1], 1) + ' km', box: b }, icon.scan));
+            });
+        };
+        if (scanList) { draw(); return; }
+        fetch('open-earth-scans/index.json').then(function (r) { return r.json(); }).then(function (j) { scanList = j.scans || []; draw(); })
+            .catch(function () { list.innerHTML = '<p class="Empty_Line">The scan list could not be read</p>'; });
+    };
+    var inScan = function (v) {
+        return (scanList || []).some(function (s) { var b = s.box; return v.lon >= b[0] && v.lon <= b[2] && v.lat >= b[1] && v.lat <= b[3] && v.h < 6000; });
+    };
+
+    // ================= settings =================
+    var keyNote = function () {
+        var e = E();
+        $('[data-note="key"]').textContent = e && e.hasKey() ? 'A token is saved on this tablet.' : 'No token saved: the Earth uses free open data.';
+    };
+    $$('.Open_Earth_Key_Use, .Open_Earth_Key_Clear').forEach(function (b) { b.addEventListener('click', function () { setTimeout(keyNote, 50); setTimeout(cityButtons, 50); }); });
+    $('[data-do="reset-layout"]').addEventListener('click', function () {
+        ['panel', 'side', 'agent', 'layers'].forEach(function (k) { try { localStorage.removeItem('Open_Earth_App_' + k); } catch (e) { /* storage is off */ } });
+        location.reload();
+    });
+
+    // ================= command bar =================
+    var input = $('.Command input'), listBox = $('.Command_List'), items = [], picked = 0;
+    var commands = function () {
+        var e = E(), list = [
+            { name: 'Go to space', run: function () { e.space(); } },
+            { name: 'North up', hint: 'N', run: function () { e.north(); } },
+            { name: 'Look straight down', hint: 'U', run: function () { e.down(); } },
+            { name: 'Switch 2D / 3D', hint: 'O', run: function () { e.flat3d(); } },
+            { name: 'My location', hint: 'Ctrl I', run: function () { e.locate(); } },
+            { name: 'Save this view', run: saveView },
+            { name: (layers.buildings ? 'Hide' : 'Show') + ' buildings', run: function () { setLayer('buildings', !layers.buildings); } },
+            { name: (layers.trees ? 'Hide' : 'Show') + ' trees', run: function () { setLayer('trees', !layers.trees); } },
+            { name: (layers.labels ? 'Hide' : 'Show') + ' place names', run: function () { setLayer('labels', !layers.labels); } },
+            { name: (layers.borders ? 'Hide' : 'Show') + ' borders', run: function () { setLayer('borders', !layers.borders); } },
+            { name: 'Open places', run: function () { showSide('Places'); } },
+            { name: 'Open layers', run: function () { showSide('Layers'); } },
+            { name: 'Open scan cities', run: function () { showSide('Scans'); } },
+            { name: 'Open controls', run: function () { showSide('Controls'); } },
+            { name: 'Open settings', run: function () { showSide('Settings'); } },
+            { name: (agent.hidden ? 'Show' : 'Hide') + ' AI panel', run: function () { toggleAgent(); } }
+        ];
+        if (e && e.hasGoogle()) { list.unshift({ name: e.isGoogle() ? 'Show scan city' : 'Show Google 3D', run: function () { e.google(!e.isGoogle()); } }); }
+        return list;
+    };
+    var draw = function () {
+        var q = input.value.trim(), cmd = q.charAt(0) === '>', word = (cmd ? q.slice(1) : q).trim().toLowerCase();
+        var match = function (t) { return !word || t.toLowerCase().indexOf(word) >= 0; };
+        items = [];
+        if (q && !cmd) { items.push({ name: 'Search for "' + q + '"', sym: icon.search, search: q }); }
+        saved.forEach(function (s) { if (!cmd && q && match(s.name)) { items.push({ name: s.name, sym: icon.pin, hint: 'Saved', place: s }); } });
+        if (!cmd && !q) { recent.slice(0, 4).forEach(function (t) { items.push({ name: t, sym: icon.clock, hint: 'Recent', search: t }); }); }
+        if (E()) { commands().forEach(function (c) { if (match(c.name) && (cmd || !q || word.length > 1)) { items.push({ name: c.name, sym: icon.run, hint: c.hint, run: c.run }); } }); }
+        items = items.slice(0, 12);
+        picked = 0;
+        listBox.innerHTML = '';
+        items.forEach(function (it, i) {
+            var b = document.createElement('button');
+            b.className = 'Command_Item' + (i === 0 ? ' Picked' : '');
+            b.innerHTML = it.sym + '<span>' + esc(it.name) + '</span>' + (it.hint ? '<span class="Command_Hint">' + esc(it.hint) + '</span>' : '');
+            b.addEventListener('pointerdown', function (e) { e.preventDefault(); }); // keep the input focused
+            b.addEventListener('click', function () { runItem(it); });
+            listBox.appendChild(b);
+        });
+        listBox.hidden = !items.length;
+    };
+    var closeList = function () { listBox.hidden = true; };
+    var runItem = function (it) {
+        closeList(); input.blur();
+        if (it.search) { addRecent(it.search); input.value = it.search; go({ search: it.search }); return; }
+        input.value = '';
+        if (it.place) { go(it.place); return; }
+        if (it.run) { showPage('World'); it.run(); }
+    };
+    var pick = function (i) {
+        picked = (i + items.length) % items.length;
+        $$('.Command_Item', listBox).forEach(function (b, k) { b.classList.toggle('Picked', k === picked); if (k === picked) { b.scrollIntoView({ block: 'nearest' }); } });
+    };
+    input.addEventListener('focus', draw);
+    input.addEventListener('input', draw);
+    input.addEventListener('blur', function () { setTimeout(closeList, 120); });
+    // this listener runs before the engine's own: Enter on a plain search is left to the engine
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (items.length) { e.preventDefault(); pick(picked + (e.key === 'ArrowDown' ? 1 : -1)); } return; }
+        if (e.key === 'Escape') { closeList(); input.blur(); return; }
+        if (e.key !== 'Enter') { return; }
+        var it = items[picked];
+        if (!it) { return; }
+        if (it.search && it.search === input.value.trim()) { addRecent(it.search); closeList(); showPage('World'); return; } // the engine flies there
+        e.stopImmediatePropagation(); e.preventDefault();
+        runItem(it);
+    });
+    document.addEventListener('keydown', function (e) {
+        var typing = /INPUT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName);
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'k')) { e.preventDefault(); input.focus(); input.select(); return; }
+        if (!typing && e.key === '?') { showSide('Controls'); }
+    }, true);
+
+    // ================= status bar =================
+    var modeBox = $('[data-status="mode"]'), fpsBox = $('[data-status="fps"]'), netBox = $('[data-status="net"]');
+    var modeTimer = null;
+    var mode = function () {
+        var e = E();
+        if (!e || !e.isReady()) { modeBox.textContent = 'Loading'; return; }
+        modeBox.textContent = e.isGoogle() ? 'Google 3D' : inScan(e.view()) ? 'Scan city' : 'Open data';
+    };
+    var modeSoon = function () { clearTimeout(modeTimer); modeTimer = setTimeout(mode, 150); };
+    var net = function () { netBox.textContent = navigator.onLine ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !navigator.onLine); };
+    window.addEventListener('online', net); window.addEventListener('offline', net); net();
+    document.addEventListener('Open_Earth_Ready', function () {
+        var e = E(), frames = 0;
+        Object.keys(layers).forEach(function (k) { if (layers[k] === false) { e.layer(k, false); } });
+        window.Sozin_Open_Earth.scene.postRender.addEventListener(function () { frames++; });
+        setInterval(function () { fpsBox.textContent = frames ? frames + ' fps' : 'idle'; frames = 0; mode(); }, 1000);
+        if (!scanList) { fetch('open-earth-scans/index.json').then(function (r) { return r.json(); }).then(function (j) { scanList = j.scans || []; }).catch(function () { scanList = []; }); }
+        cityButtons(); mode();
+    });
+
+    // ================= Android back button (used by updater.js) =================
+    window.__openEarthBack = function () {
+        if (!listBox.hidden) { closeList(); input.blur(); return true; }
+        if (!agent.hidden) { toggleAgent(false); return true; }
+        if (!side.hidden) { side.hidden = true; store.set('side', false); $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); $('[data-toggle="side"]').classList.remove('On'); return true; }
+        if (!$('.Open_Earth_Tab_World').classList.contains('Open_Earth_Tab_Active')) { showPage('World'); return true; }
+        return false;
+    };
+
+    // ================= start =================
+    showPage('World');
+    if (store.get('side', !narrow())) { showSide(store.get('panel', 'Places')); }
+    if (store.get('agent', false) && !(narrow() && !side.hidden)) { toggleAgent(true); }
+    cityButtons();
+})();

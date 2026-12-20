@@ -1,0 +1,10 @@
+{
+  "appId": "com.sozinx.openearth",
+  "appName": "Open Earth",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  }
+}

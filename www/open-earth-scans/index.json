@@ -1,0 +1,14 @@
+{
+  "scans": [
+    {
+      "file": "williamsport.json",
+      "place": "Williamsport, Pennsylvania",
+      "box": [
+        -77.02,
+        41.2335,
+        -76.991,
+        41.2505
+      ]
+    }
+  ]
+}

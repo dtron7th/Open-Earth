@@ -1,0 +1,260 @@
+/* Open Earth for tablets: a dark, Devin Desktop style shell around the 3D Earth */
+:root {
+    --bg: #1f1f1f;          /* title, status and activity bars */
+    --panel: #181818;       /* side and AI panels */
+    --raised: #2a2a2a;      /* inputs, buttons, list rows */
+    --hover: #333333;
+    --line: #2f2f2f;
+    --text: #cccccc;
+    --bright: #ffffff;
+    --dim: #8b8b8b;
+    --accent: #2f7bf5;
+    --title: 44px;
+    --status: 28px;
+    --activity: 52px;
+    --side: 300px;
+    --agent: 340px;
+    --touch: 44px;
+    font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+body { color: var(--text); font-size: 13px; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.Fill { stroke: none; }
+
+/* ---------- layout ---------- */
+.Open_Earth {
+    position: fixed; inset: 0;
+    display: grid;
+    grid-template-rows: calc(var(--title) + env(safe-area-inset-top)) 1fr calc(var(--status) + env(safe-area-inset-bottom));
+    grid-template-columns: calc(var(--activity) + env(safe-area-inset-left)) auto 1fr auto;
+    grid-template-areas: "title title title title" "activity side main agent" "status status status status";
+}
+.Bar_Title { grid-area: title; }
+.Activity { grid-area: activity; }
+.Side { grid-area: side; }
+.Main { grid-area: main; }
+.Agent { grid-area: agent; }
+.Bar_Status { grid-area: status; }
+
+/* ---------- title bar ---------- */
+.Bar_Title {
+    display: flex; align-items: center; gap: 12px;
+    padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
+    background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.Bar_Title_Left, .Bar_Title_Right { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; }
+.Bar_Title_Right { justify-content: flex-end; }
+.Bar_Logo { width: 24px; height: 24px; }
+.Bar_Name { color: var(--bright); font-weight: 600; white-space: nowrap; margin-right: 4px; }
+.Icon_Button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 38px; height: 36px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--text);
+}
+.Icon_Button:hover, .Icon_Button.On { background: var(--hover); color: var(--bright); }
+
+/* command / search box in the middle, like Devin's "Ctrl + P" box */
+.Command {
+    position: relative; flex: 0 1 560px; min-width: 200px; height: 32px;
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--raised);
+}
+.Command:focus-within { border-color: var(--accent); }
+.Command > svg { width: 16px; height: 16px; color: var(--dim); }
+.Command input { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: none; color: var(--bright); user-select: text; -webkit-user-select: text; }
+.Command input::placeholder { color: var(--dim); }
+.Command kbd { font: inherit; font-size: 11px; color: var(--dim); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; }
+.Command_List {
+    position: absolute; top: 38px; left: -1px; right: -1px; z-index: 30;
+    max-height: 60vh; overflow: auto; padding: 4px;
+    border: 1px solid var(--line); border-radius: 8px; background: #252526; box-shadow: 0 10px 30px #000a;
+}
+.Command_Item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: none; border-radius: 6px; background: none; text-align: left; }
+.Command_Item svg { width: 16px; height: 16px; color: var(--dim); }
+.Command_Item .Command_Hint { margin-left: auto; color: var(--dim); font-size: 12px; white-space: nowrap; }
+.Command_Item.Picked { background: #04395e; color: var(--bright); }
+
+/* ---------- activity bar ---------- */
+.Activity {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 6px 0 6px env(safe-area-inset-left);
+    background: var(--bg); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none;
+}
+.Activity_Button {
+    position: relative; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    width: var(--activity); height: var(--touch); padding: 0; border: none; background: none; color: var(--dim);
+}
+.Activity_Button svg { width: 24px; height: 24px; }
+.Activity_Button:hover { color: var(--text); }
+.Activity_Button.On { color: var(--bright); }
+.Activity_Button.On::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--bright); }
+.Activity_Line { flex: none; width: 24px; height: 1px; margin: 6px 0; background: var(--line); }
+.Activity_Fill { flex: 1; }
+
+/* ---------- side panel ---------- */
+.Side { width: var(--side); overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); }
+.Panel { display: none; padding: 12px 14px 20px; }
+.Panel.On { display: block; }
+.Panel_Title { margin: 0 0 12px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
+.Panel_Head { margin: 18px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.Note { margin: 8px 0; color: var(--dim); font-size: 12px; line-height: 1.5; }
+.Note:empty { display: none; }
+.Wide_Button {
+    width: 100%; min-height: 38px; border: none; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 600;
+}
+.Wide_Button:active { filter: brightness(.9); }
+.List { display: flex; flex-direction: column; gap: 2px; }
+.Empty_Line { margin: 0; padding: 8px 2px; color: var(--dim); font-size: 12px; }
+.Row {
+    display: flex; align-items: center; gap: 10px; min-height: var(--touch); padding: 0 6px 0 10px;
+    border: none; border-radius: 6px; background: none; text-align: left; width: 100%;
+}
+.Row:hover { background: var(--hover); }
+.Row svg { width: 16px; height: 16px; color: var(--dim); }
+.Row_Text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.Row_Name { color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.Row_Sub { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.Row_X { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--dim); }
+.Row_X:hover { background: #ffffff14; color: var(--bright); }
+.Choice { display: flex; padding: 3px; gap: 3px; border-radius: 8px; background: var(--raised); }
+.Choice_Button { flex: 1; min-height: 36px; border: none; border-radius: 6px; background: none; color: var(--text); }
+.Choice_Button.On { background: var(--accent); color: #fff; }
+.Choice_Button:disabled { opacity: .4; cursor: default; }
+.Toggle { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 4px; cursor: pointer; }
+.Toggle input { appearance: none; -webkit-appearance: none; position: relative; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: #444; transition: background .2s; cursor: pointer; }
+.Toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.Toggle input:checked { background: var(--accent); }
+.Toggle input:checked::after { transform: translateX(16px); }
+.Help_Grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12px; line-height: 1.4; }
+.Help_Grid[hidden] { display: grid !important; } /* the engine's "?" key would hide it */
+.Help_Key { color: var(--dim); }
+
+/* the engine's Google 3D box lives in Settings and always shows there */
+.Open_Earth_Key, .Open_Earth_Key[hidden] { display: flex !important; flex-direction: column; gap: 10px; }
+.Open_Earth_Key p { margin: 0; line-height: 1.5; font-size: 12px; }
+.Open_Earth_Key a { color: #4aa3ff; }
+.Open_Earth_Key input {
+    height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--bright); outline: none;
+    user-select: text; -webkit-user-select: text;
+}
+.Open_Earth_Key input:focus { border-color: var(--accent); }
+.Open_Earth_Key_Row { display: flex; gap: 8px; }
+.Open_Earth_Key_Row button { flex: 1; min-height: 38px; border: none; border-radius: 6px; background: var(--raised); }
+.Open_Earth_Key_Use { background: var(--accent) !important; color: #fff; font-weight: 600; }
+
+/* ---------- main area ---------- */
+.Main { position: relative; min-width: 0; overflow: hidden; background: #000; }
+.Open_Earth_Tab { position: absolute; inset: 0; display: none; }
+.Open_Earth_Tab.Open_Earth_Tab_Active { display: block; }
+.Open_Earth_Globe {
+    position: absolute; inset: 0; touch-action: none;
+    background-color: #000;
+    background-image:
+        radial-gradient(1px 1px at 20px 30px, #ffffffcc 50%, transparent 51%),
+        radial-gradient(1px 1px at 110px 80px, #ffffff99 50%, transparent 51%),
+        radial-gradient(2px 2px at 170px 150px, #ffffff66 50%, transparent 51%),
+        radial-gradient(1px 1px at 60px 190px, #ffffffaa 50%, transparent 51%),
+        radial-gradient(1px 1px at 250px 40px, #ffffff77 50%, transparent 51%);
+    background-size: 110px 130px, 170px 140px, 230px 210px, 150px 190px, 190px 160px;
+}
+.Open_Earth_Globe canvas { outline: none; }
+.Open_Earth_Globe .cesium-widget, .Open_Earth_Globe .cesium-widget canvas { width: 100%; height: 100%; }
+.Open_Earth_Globe.Open_Earth_Grabbing { cursor: grabbing; }
+
+/* map buttons, right side: big enough for fingers */
+.Open_Earth_Controls { position: absolute; right: 14px; bottom: 18px; display: flex; flex-direction: column; gap: 10px; z-index: 2; }
+.Open_Earth_Control {
+    display: flex; align-items: center; justify-content: center;
+    width: var(--touch); height: var(--touch); padding: 0;
+    border: 1px solid #ffffff22; border-radius: 50%; background: #1f1f1fd9; color: var(--bright);
+    font-size: 13px; font-weight: 600; box-shadow: 0 4px 14px #0008; transition: transform .15s;
+}
+.Open_Earth_Control:active { transform: scale(.9); }
+.Open_Earth_Compass_Needle { pointer-events: none; width: 24px; height: 24px; }
+
+.Open_Earth_Message {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2;
+    margin: 0; padding: 0 14px; max-width: calc(100% - 24px); height: 30px; line-height: 30px;
+    border-radius: 15px; background: #1f1f1fe6; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none; opacity: 0; transition: opacity .3s;
+}
+.Open_Earth_Message.Open_Earth_Message_Shown { opacity: 1; }
+
+/* credits and the city switch, bottom left of the map */
+.Open_Earth_Corner { position: absolute; left: 12px; bottom: 12px; right: 80px; display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 8px; z-index: 3; pointer-events: none; }
+.Open_Earth_Corner > * { pointer-events: auto; }
+.Open_Earth_Corner_Button { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid #ffffff22; border-radius: 50%; background: #1f1f1fd9; color: var(--bright); font-weight: 600; }
+.Open_Earth_View_Button { flex: none; height: 32px; padding: 0 14px; border: none; border-radius: 16px; background: var(--accent); color: #fff; font-weight: 600; white-space: nowrap; }
+.Open_Earth_Credits { max-width: 100%; padding: 2px 10px; border-radius: 10px; background: #1f1f1fd9; color: var(--text); font-size: 11px; line-height: 20px; }
+.Open_Earth_Credits .cesium-widget-credits { position: static; }
+.Open_Earth_Credits.Open_Earth_Credits_Folded { display: none; }
+.Open_Earth_Credits a { color: var(--text); }
+
+/* empty pages (Profile, Message, Feed, News, Market) */
+.Page { background: var(--panel); }
+.Page_Empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--dim); }
+.Page_Empty p { margin: 4px; }
+.Page_Name { color: var(--bright); font-size: 20px; font-weight: 600; }
+
+/* ---------- AI panel ---------- */
+.Agent { width: var(--agent); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
+.Agent_Head { display: flex; align-items: center; height: 40px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); }
+.Agent_Tab { flex: 1; color: var(--bright); }
+.Agent_Body { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.Agent_Empty { text-align: center; color: var(--dim); line-height: 1.5; }
+.Agent_Empty svg { width: 36px; height: 36px; color: var(--accent); }
+.Agent_Title { color: var(--bright); font-size: 15px; font-weight: 600; margin: 8px 0 4px; }
+.Agent_Input { margin: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.Agent_Input textarea { width: 100%; height: 56px; resize: none; border: none; outline: none; background: none; }
+.Agent_Input_Row { display: flex; align-items: center; justify-content: space-between; }
+.Agent_Chip { color: var(--dim); font-size: 12px; }
+.Agent_Send { width: 34px; height: 34px; border: none; border-radius: 50%; background: #444; color: #999; display: flex; align-items: center; justify-content: center; }
+
+/* ---------- status bar ---------- */
+.Bar_Status {
+    display: flex; align-items: center; gap: 4px; min-width: 0;
+    padding: 0 calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left));
+    background: var(--bg); border-top: 1px solid var(--line); font-size: 12px; white-space: nowrap;
+}
+.Status_Item { padding: 0 8px; color: var(--text); }
+.Status_Mode { color: #fff; background: var(--accent); border-radius: 4px; margin-right: 4px; line-height: 20px; }
+.Status_Fill { flex: 1; }
+.Open_Earth_Status { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); padding: 0 8px; }
+.Bar_Status [data-status="net"].Off { color: #ff8a80; }
+
+/* ---------- narrow screens (tablet held upright, phones): panels float over the map ---------- */
+@media (max-width: 1000px) {
+    /* inside the map's grid cell */
+    .Side { grid-area: main; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(var(--side), calc(100vw - 70px)); box-shadow: 10px 0 30px #0009; }
+    .Agent { grid-area: main; position: absolute; z-index: 21; top: 0; bottom: 0; right: 0; width: min(var(--agent), calc(100vw - 70px)); box-shadow: -10px 0 30px #0009; }
+}
+@media (max-width: 640px) {
+    .Bar_Name, .Command kbd { display: none; }
+    .Bar_Title { gap: 6px; }
+    .Bar_Title_Left, .Bar_Title_Right { flex: none; }
+    .Command { min-width: 0; flex: 1 1 auto; }
+    .Status_Item[data-status="net"] { display: none; }
+}
+
+/* ---------- update window ---------- */
+.Wide_Button_Plain { background: var(--raised); color: var(--text); font-weight: 400; margin-top: 10px; }
+.Update { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: #0009; }
+.Update_Box { width: min(380px, calc(100vw - 40px)); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #252526; box-shadow: 0 20px 60px #000c; }
+.Update_Head { display: flex; align-items: center; gap: 10px; color: var(--bright); }
+.Update_Head svg { color: var(--accent); }
+.Update_Title { font-size: 15px; font-weight: 600; }
+.Update_Text { margin: 12px 0 16px; line-height: 1.5; }
+.Update_Bar { height: 6px; margin: -4px 0 16px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.Update_Bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.Update_Row { display: flex; justify-content: flex-end; gap: 8px; }
+.Update_Row button { min-width: 100px; min-height: 38px; border: none; border-radius: 6px; background: var(--raised); }
+.Update_Row .Update_Now { background: var(--accent); color: #fff; font-weight: 600; }
+.Update_Row button:disabled { opacity: .5; cursor: default; }
+.Update_Notes { margin: -4px 0 16px; padding: 10px; max-height: 160px; overflow: auto; border-radius: 6px; background: var(--raised); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
+.Update_Notes b { display: block; margin-bottom: 4px; color: var(--bright); }
+.Activity_Button .Badge { position: absolute; right: 9px; top: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-style: normal; }

@@ -1,0 +1,20 @@
+{
+  "name": "open-earth-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Open Earth for Android tablets: the Open Earth web app wrapped with Capacitor",
+  "scripts": {
+    "cesium": "node scripts/copy-cesium.js",
+    "sync": "npm run cesium && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capawesome/capacitor-app-update": "^9.0.0",
+    "cesium": "1.148.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

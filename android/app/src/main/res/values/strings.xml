@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Open Earth</string>
+    <string name="title_activity_main">Open Earth</string>
+    <string name="package_name">com.sozinx.openearth</string>
+    <string name="custom_url_scheme">com.sozinx.openearth</string>
+</resources>
