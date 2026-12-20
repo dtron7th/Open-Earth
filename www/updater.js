@@ -8,8 +8,11 @@ var Updater = (function () {
     var REPO = 'dtron7th/Open-Earth';
     var Cap = window.Capacitor;
     var native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-    var Play = native && Cap.registerPlugin ? Cap.registerPlugin('AppUpdate') : null;
-    var AppInfo = native && Cap.registerPlugin ? Cap.registerPlugin('App') : null;
+    var plugin = function (name) {
+        try { return native ? (Cap.registerPlugin ? Cap.registerPlugin(name) : (Cap.Plugins && Cap.Plugins[name]) || null) : null; } catch (e) { return null; }
+    };
+    var Play = plugin('AppUpdate');
+    var AppInfo = plugin('App');
     var current = { version: 'web', build: 0 };
     var offer = null;
     var $ = function (s) { return document.querySelector(s); };
@@ -17,8 +20,8 @@ var Updater = (function () {
     var note = function (t) { var n = $('[data-note="update"]'); if (n) { n.textContent = t; } };
 
     var info = function () {
-        if (!native) { return Promise.resolve(current); }
-        return AppInfo.getInfo().then(function (i) {
+        if (!native || !AppInfo) { return Promise.resolve(current); }
+        return Promise.resolve().then(function () { return AppInfo.getInfo(); }).then(function (i) {
             if (i && +i.build) { current = { version: i.version || current.version, build: +i.build }; }
             return current;
         }).catch(function () { return current; });
@@ -98,8 +101,8 @@ var Updater = (function () {
             showVersion();
             // Google Play only updates copies it installed itself. A copy installed from an APK (GitHub)
             // gets "no update" from Google Play, so it checks this repo's GitHub releases instead.
-            if (window.__openEarthInstaller !== 'com.android.vending') { return fromGitHub(byHand); }
-            return Play.getAppUpdateInfo().then(function (i) {
+            if (window.__openEarthInstaller !== 'com.android.vending' || !Play) { return fromGitHub(byHand); }
+            return Promise.resolve().then(function () { return Play.getAppUpdateInfo(); }).then(function (i) {
                 if (i.currentVersionName) { current.version = i.currentVersionName; }
                 if (i.updateAvailability === 2) {
                     note('A new version is ready.');
@@ -115,17 +118,17 @@ var Updater = (function () {
     };
 
     var init = function () {
+        var c = $('[data-do="check-update"]');
+        if (c) { c.addEventListener('click', function () { if (offer && win.hidden) { open(offer); } else { check(true); } }); }
         info().then(showVersion);
         if (native && AppInfo) {
             // Android back button: close the open window or panel first, otherwise send Open Earth to the background
-            AppInfo.addListener('backButton', function () {
+            try { AppInfo.addListener('backButton', function () {
                 if (!win.hidden) { win.hidden = true; return; }
                 if (window.__openEarthBack && window.__openEarthBack()) { return; }
                 AppInfo.minimizeApp();
-            });
+            }); } catch (e) { /* back button stays Android's own */ }
         }
-        var c = $('[data-do="check-update"]');
-        if (c) { c.addEventListener('click', function () { if (offer && win.hidden) { open(offer); } else { check(true); } }); }
         setTimeout(function () { check(false); }, 4000); // every start, like the Snippet Tool
     };
     return { init: init, check: check, versionText: versionText, native: native, REPO: REPO };
