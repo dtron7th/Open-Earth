@@ -268,6 +268,31 @@
         return false;
     };
 
+    // ================= graphics and crash recovery =================
+    var graphicsMode = function () { try { return localStorage.getItem('Open_Earth_Graphics') || 'full'; } catch (e) { return 'full'; } };
+    $$('[data-graphics]').forEach(function (b) {
+        b.classList.toggle('On', b.dataset.graphics === graphicsMode());
+        b.addEventListener('click', function () { if (b.dataset.graphics !== graphicsMode() && E()) { E().graphics(b.dataset.graphics); } });
+    });
+    // called by the Android app after the page had to be restarted (the graphics ran out of memory)
+    window.__openEarthCrashed = function () {
+        try { sessionStorage.setItem('Open_Earth_Restarted', '1'); } catch (e) { /* storage is off */ }
+        if (graphicsMode() !== 'lite') { try { localStorage.setItem('Open_Earth_Graphics', 'lite'); } catch (e) { /* storage is off */ } location.reload(); return; }
+        restartNote();
+    };
+    var restartNote = function () {
+        var flag = false;
+        try { flag = sessionStorage.getItem('Open_Earth_Restarted') === '1'; sessionStorage.removeItem('Open_Earth_Restarted'); } catch (e) { /* storage is off */ }
+        if (!flag) { return; }
+        var m = $('.Open_Earth_Message');
+        setTimeout(function () {
+            m.textContent = 'Open Earth restarted after running out of graphics memory. It now uses Lite graphics (Settings).';
+            m.classList.add('Open_Earth_Message_Shown');
+            setTimeout(function () { m.classList.remove('Open_Earth_Message_Shown'); }, 9000);
+        }, 4000);
+    };
+    restartNote();
+
     // ================= start =================
     showPage('World');
     if (store.get('side', !narrow())) { showSide(store.get('panel', 'Places')); }

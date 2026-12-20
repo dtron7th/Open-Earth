@@ -47,6 +47,12 @@
     var tiltButton = win.querySelector('.Open_Earth_Tilt_Button');
     var searchInput = win.querySelector('.Open_Earth_Search input');
 
+    // tablets and phones have far less graphics memory than a PC; "lite" graphics (Settings) uses even less
+    var MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    var LITE = false;
+    try { LITE = localStorage.getItem('Open_Earth_Graphics') === 'lite'; } catch (e) { /* storage is switched off */ }
+    var MSAA = MOBILE || LITE ? 1 : 2;
+
     var C = null;            // the Cesium library
     var widget = null, scene = null, camera = null;
     var photoreal = null;    // Google's textured 3D tiles while they are showing
@@ -684,7 +690,7 @@
         if (changed) { apply(); }
     };
     // on slower graphics cards the picture gets a little coarser while the Earth moves, and sharp again when it stops
-    var SIZES = [1, 0.8, 0.62], sizeStep = 0, slowness = 16, frames = 0;
+    var SIZES = LITE ? [0.75, 0.62, 0.5] : [1, 0.8, 0.62], sizeStep = 0, slowness = 16, frames = 0;
     var keepSmooth = function (now, ms) {
         var moving = now - movedAt < 350;
         if (moving && ms < 250) {
@@ -692,8 +698,8 @@
             if (frames > 12 && slowness > 30 && sizeStep < 2) { sizeStep++; frames = 0; slowness = 22; }
             else if (frames > 240 && slowness < 17.5 && sizeStep > 0) { sizeStep--; frames = 0; }
         }
-        var size = moving ? SIZES[sizeStep] : 1;
-        if (widget.resolutionScale !== size) { widget.resolutionScale = size; scene.msaaSamples = size < 1 ? 1 : 2; scene.requestRender(); }
+        var size = moving ? SIZES[sizeStep] : SIZES[0];
+        if (widget.resolutionScale !== size) { widget.resolutionScale = size; scene.msaaSamples = size < 1 ? 1 : MSAA; scene.requestRender(); }
     };
     var tick = function (now) {
         if (!box.clientWidth || !box.clientHeight) { lastTick = 0; return; } // the window was closed: stop until it is shown again
@@ -1481,7 +1487,7 @@
         var shown = above < 5000;
         groves.forEach(function (s) { if (s.grove) { s.grove.show = shown; } });
         if (!shown) { return; }
-        var size = EARTH * Math.cos(here.lat) / 131072, fx = lonToX(here.lon, 17), fy = latToY(here.lat, 17), R0 = clamp(950 + above * 0.6, 950, 2000), reach = Math.ceil(R0 / size), keep = new Set();
+        var size = EARTH * Math.cos(here.lat) / 131072, fx = lonToX(here.lon, 17), fy = latToY(here.lat, 17), R0 = clamp(950 + above * 0.6, 950, 2000) * (LITE ? 0.55 : MOBILE ? 0.8 : 1), reach = Math.ceil(R0 / size), keep = new Set();
         groveQueue = [];
         for (var Y = Math.floor(fy) - reach; Y <= fy + reach; Y++) {
             for (var X = Math.floor(fx) - reach; X <= fx + reach; X++) {
@@ -1688,7 +1694,7 @@
             cell.eye = c.eye;
             if (!cell.built) { buildQueue.push([key, cell]); }
         });
-        cells.forEach(function (cell, key) { if (!keep.has(key)) { cell.far = (cell.far || 0) + 1; if (cell.far > 3 || cells.size > 260) { dropCell(key, cell); } } else { cell.far = 0; } });
+        cells.forEach(function (cell, key) { if (!keep.has(key)) { cell.far = (cell.far || 0) + 1; if (cell.far > 3 || cells.size > (LITE ? 80 : MOBILE ? 140 : 260)) { dropCell(key, cell); } } else { cell.far = 0; } });
         if (tiles.size > 40) {
             Array.from(tiles.entries()).filter(function (t) { return t[1].data; }).sort(function (a, b) { return a[1].used - b[1].used; }).slice(0, tiles.size - 40).forEach(function (t) { tiles.delete(t[0]); });
         }
@@ -1956,14 +1962,21 @@
         widget = new C.CesiumWidget(box, {
             baseLayer: new C.ImageryLayer(new C.UrlTemplateImageryProvider({ url: PHOTO_URL, maximumLevel: 20 }), { brightness: 1.1, gamma: 1.15, saturation: 1.1 }),
             terrainProvider: new C.CustomHeightmapTerrainProvider({ width: GRID, height: GRID, tilingScheme: new C.GeographicTilingScheme(), callback: terrainTile }),
-            creditContainer: credits, creditViewport: box, requestRenderMode: true, maximumRenderTimeChange: Infinity, scene3DOnly: true, orderIndependentTranslucency: false, msaaSamples: 2, showRenderLoopErrors: false
+            creditContainer: credits, creditViewport: box, requestRenderMode: true, maximumRenderTimeChange: Infinity, scene3DOnly: true, orderIndependentTranslucency: false, msaaSamples: MSAA, showRenderLoopErrors: false
         });
         scene = widget.scene; camera = scene.camera;
         scene.screenSpaceCameraController.enableInputs = false;
         scene.screenSpaceCameraController.enableCollisionDetection = false;
         scene.globe.depthTestAgainstTerrain = true;
         scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2c');
-        scene.globe.tileCacheSize = 300;
+        scene.globe.tileCacheSize = LITE ? 80 : MOBILE ? 150 : 300;
+        if (LITE) { widget.resolutionScale = SIZES[0]; scene.globe.maximumScreenSpaceError = 3; }
+        // if the graphics chip gives up (out of memory), restart in lite graphics instead of showing a dead picture
+        widget.canvas.addEventListener('webglcontextlost', function (e) {
+            e.preventDefault();
+            try { localStorage.setItem('Open_Earth_Graphics', 'lite'); sessionStorage.setItem('Open_Earth_Restarted', '1'); } catch (x) { /* storage is off */ }
+            location.reload();
+        });
         camera.frustum.near = 0.5;
         widget.canvas.style.outline = 'none';
         // when the ground has finished loading, names and buildings are put on it again
@@ -2140,6 +2153,12 @@
         isGoogle: function () { return !!photoreal; },
         setKey: function (key) { setKey(key || ''); },
         hasKey: function () { return !!(GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN); },
+        // graphics: 'full' or 'lite' (less memory); takes effect after the app restarts
+        graphics: function (mode) {
+            if (mode === undefined) { return LITE ? 'lite' : 'full'; }
+            try { localStorage.setItem('Open_Earth_Graphics', mode); } catch (e) { /* storage is off */ }
+            location.reload();
+        },
         scans: function () { return fetch(SCAN_FOLDER + 'index.json').then(function (r) { return r.json(); }).then(function (j) { return j.scans; }); }
     };
 })();
