@@ -15,6 +15,7 @@
     --side: 300px;
     --agent: 340px;
     --touch: 44px;
+    --z: 1;                 /* UI Scale as a factor (Settings > Interface) */
     font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -27,8 +28,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 svg.Fill { stroke: none; }
 
 /* ---------- layout ---------- */
+/* UI Scale zooms the whole page (CSS zoom, like Barn IDE and Edge CAD), so screen sizes are divided by --z */
 .Open_Earth {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; left: 0;
+    width: calc(100vw / var(--z)); height: calc(100vh / var(--z)); height: calc(100dvh / var(--z));
     display: grid;
     grid-template-rows: calc(var(--title) + env(safe-area-inset-top)) 1fr calc(var(--status) + env(safe-area-inset-bottom));
     grid-template-columns: calc(var(--activity) + env(safe-area-inset-left)) auto 1fr auto;
@@ -70,7 +73,7 @@ svg.Fill { stroke: none; }
 .Command kbd { font: inherit; font-size: 11px; color: var(--dim); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; }
 .Command_List {
     position: absolute; top: 38px; left: -1px; right: -1px; z-index: 30;
-    max-height: 60vh; overflow: auto; padding: 4px;
+    max-height: calc(60vh / var(--z)); overflow: auto; padding: 4px;
     border: 1px solid var(--line); border-radius: 8px; background: #252526; box-shadow: 0 10px 30px #000a;
 }
 .Command_Item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: none; border-radius: 6px; background: none; text-align: left; }
@@ -230,8 +233,8 @@ svg.Fill { stroke: none; }
 /* ---------- narrow screens (tablet held upright, phones): panels float over the map ---------- */
 @media (max-width: 1000px) {
     /* inside the map's grid cell */
-    .Side { grid-area: main; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(var(--side), calc(100vw - 70px)); box-shadow: 10px 0 30px #0009; }
-    .Agent { grid-area: main; position: absolute; z-index: 21; top: 0; bottom: 0; right: 0; width: min(var(--agent), calc(100vw - 70px)); box-shadow: -10px 0 30px #0009; }
+    .Side { grid-area: main; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(var(--side), calc(100vw / var(--z) - 70px)); box-shadow: 10px 0 30px #0009; }
+    .Agent { grid-area: main; position: absolute; z-index: 21; top: 0; bottom: 0; right: 0; width: min(var(--agent), calc(100vw / var(--z) - 70px)); box-shadow: -10px 0 30px #0009; }
 }
 @media (max-width: 640px) {
     .Bar_Name, .Command kbd { display: none; }
@@ -242,9 +245,19 @@ svg.Fill { stroke: none; }
 }
 
 /* ---------- update window ---------- */
+/* UI Scale control (Settings > Interface) */
+.Scale { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--raised); }
+.Scale_Row { display: flex; align-items: center; gap: 8px; }
+.Scale_Name { flex: 1; color: var(--bright); }
+.Scale_Number { width: 72px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); text-align: right; user-select: text; -webkit-user-select: text; }
+.Scale_Unit { color: var(--dim); }
+.Scale_Range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.Scale_Step { flex: none; width: 38px; height: 34px; padding: 0; border: none; border-radius: 6px; background: var(--hover); color: var(--bright); font-size: 18px; line-height: 1; }
+.Scale_Step:active { filter: brightness(.85); }
+.Scale .Wide_Button_Plain { margin-top: 0; background: var(--hover); }
 .Wide_Button_Plain { background: var(--raised); color: var(--text); font-weight: 400; margin-top: 10px; }
 .Update { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: #0009; }
-.Update_Box { width: min(380px, calc(100vw - 40px)); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #252526; box-shadow: 0 20px 60px #000c; }
+.Update_Box { width: min(380px, calc(100vw / var(--z) - 40px)); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #252526; box-shadow: 0 20px 60px #000c; }
 .Update_Head { display: flex; align-items: center; gap: 10px; color: var(--bright); }
 .Update_Head svg { color: var(--accent); }
 .Update_Title { font-size: 15px; font-weight: 600; }
@@ -258,4 +271,4 @@ svg.Fill { stroke: none; }
 .Update_Notes { margin: -4px 0 16px; padding: 10px; max-height: 160px; overflow: auto; border-radius: 6px; background: var(--raised); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
 .Update_Notes b { display: block; margin-bottom: 4px; color: var(--bright); }
 .Activity_Button .Badge { position: absolute; right: 9px; top: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-style: normal; }
-.Crash_Text { margin: -4px 0 16px; padding: 10px; max-height: 40vh; overflow: auto; border-radius: 6px; background: var(--raised); font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.Crash_Text { margin: -4px 0 16px; padding: 10px; max-height: calc(40vh / var(--z)); overflow: auto; border-radius: 6px; background: var(--raised); font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }

@@ -96,11 +96,11 @@
             </div>
             <p class="Note" data-note="google">Google 3D needs a token. Add one in Settings.</p>
             <h3 class="Panel_Head">Show</h3>
-            <label class="Toggle"><input type="checkbox" data-layer="buildings" checked><span>Buildings</span></label>
-            <label class="Toggle"><input type="checkbox" data-layer="trees" checked><span>Trees</span></label>
+            <label class="Toggle"><input type="checkbox" data-layer="buildings" checked><span>3D buildings</span></label>
+            <label class="Toggle"><input type="checkbox" data-layer="trees" checked><span>3D trees</span></label>
             <label class="Toggle"><input type="checkbox" data-layer="labels" checked><span>Place names</span></label>
             <label class="Toggle"><input type="checkbox" data-layer="borders" checked><span>Borders</span></label>
-            <p class="Note">Buildings, trees, names and borders are part of the scan city. Google 3D shows its own.</p>
+            <p class="Note">3D buildings and trees are on by default and show in 2D and 3D. Google 3D shows its own buildings and trees.</p>
         </section>
 
         <section class="Panel" data-panel="Scans">
@@ -117,7 +117,8 @@
                 <span class="Help_Key">Pinch</span><span>Zoom</span>
                 <span class="Help_Key">Two finger twist</span><span>Turn</span>
                 <span class="Help_Key">Two fingers up / down</span><span>Tilt</span>
-                <span class="Help_Key">Compass button</span><span>North up</span>
+                <span class="Help_Key">Compass button</span><span>North up, press again to look down</span>
+                <span class="Help_Key">3D / 2D button</span><span>2D looks straight down; 3D tilts the view</span>
             </div>
             <h3 class="Panel_Head">Mouse and keyboard</h3>
             <div class="Open_Earth_Help Help_Grid" aria-label="Open_Earth_Help">
@@ -132,7 +133,8 @@
                 <span class="Help_Key">Shift + arrows</span><span>Turn and tilt</span>
                 <span class="Help_Key">+ / - or Page Up / Down</span><span>Zoom</span>
                 <span class="Help_Key">Shift + Page Up / Down</span><span>Camera up / down</span>
-                <span class="Help_Key">N / U / R</span><span>North up / look down / both</span>
+                <span class="Help_Key">N / U / R</span><span>North up / look straight down / both</span>
+                <span class="Help_Key">O</span><span>Switch 2D and 3D</span>
                 <span class="Help_Key">Space</span><span>Stop moving</span>
                 <span class="Help_Key">Alt + key</span><span>Move slowly</span>
                 <span class="Help_Key">/ or Ctrl + P</span><span>Search and commands</span>
@@ -160,6 +162,20 @@
                 <button class="Choice_Button" data-graphics="lite">Lite</button>
             </div>
             <p class="Note">Lite uses less memory: a slightly softer picture and fewer trees. Use it if Open Earth closes by itself. The app restarts to switch.</p>
+            <h3 class="Panel_Head">Interface</h3>
+            <div class="Scale" aria-label="UI Scale">
+                <div class="Scale_Row">
+                    <span class="Scale_Name">UI Scale</span>
+                    <input class="Scale_Number" type="number" min="50" max="200" step="5" inputmode="numeric" data-scale-input aria-label="UI Scale percent"><span class="Scale_Unit">%</span>
+                </div>
+                <div class="Scale_Row">
+                    <button class="Scale_Step" data-scale-step="-10" title="Smaller (Ctrl -)" aria-label="Smaller">&minus;</button>
+                    <input class="Scale_Range" type="range" min="50" max="200" step="5" data-scale-range aria-label="UI Scale">
+                    <button class="Scale_Step" data-scale-step="10" title="Bigger (Ctrl +)" aria-label="Bigger">+</button>
+                </div>
+                <button class="Wide_Button Wide_Button_Plain" data-scale-reset>Reset to 100% (Ctrl 0)</button>
+            </div>
+            <p class="Note">Sizes the whole Open Earth interface in percent: title bar, side panel, buttons, status bar and dialogs. The Earth itself stays sharp. 100 is normal size; try 80 to fit more on screen or 125 for bigger buttons.</p>
             <h3 class="Panel_Head">App</h3>
             <button class="Wide_Button" data-do="check-update">Check for updates</button>
             <p class="Note" data-note="update"></p>
@@ -176,6 +192,7 @@
                 <button class="Open_Earth_Control Open_Earth_Locate_Button" aria-label="My location" title="My location">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
                 </button>
+                <button class="Open_Earth_Control Open_Earth_Tilt_Button" aria-label="Switch between 2D and 3D" title="Switch between 2D and 3D">3D</button>
                 <button class="Open_Earth_Control Open_Earth_Compass_Button" aria-label="Point north" title="Point north">
                     <svg class="Open_Earth_Compass_Needle Fill" viewBox="0 0 24 24"><polygon points="12,2 16,12 8,12" fill="#ff5a4d"/><polygon points="12,22 16,12 8,12" fill="#ffffff"/></svg>
                 </button>
