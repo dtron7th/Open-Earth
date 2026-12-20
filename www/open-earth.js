@@ -44,7 +44,6 @@
     var credits = win.querySelector('.Open_Earth_Credits');
     var help = win.querySelector('.Open_Earth_Help');
     var compassNeedle = win.querySelector('.Open_Earth_Compass_Needle');
-    var tiltButton = win.querySelector('.Open_Earth_Tilt_Button');
     var searchInput = win.querySelector('.Open_Earth_Search input');
 
     // tablets and phones have far less graphics memory than a PC; "lite" graphics (Settings) uses even less
@@ -326,7 +325,7 @@
         pose.lat = clamp(pose.lat, -89.5 * RAD, 89.5 * RAD);
         pose.lon = C.Math.negativePiToPi(pose.lon);
         pose.heading = C.Math.zeroToTwoPi(pose.heading);
-        pose.pitch = clamp(pose.pitch, -PI / 2, 85 * RAD);
+        pose.pitch = clamp(pose.pitch, pose.h < 20000 ? STEEPEST : -PI / 2, 85 * RAD);
         if (pose.h < 12000) {
             var ground = surfaceHeight(pose.lon, pose.lat);
             if (ground !== undefined && pose.h < ground + FLOOR) { pose.h = ground + FLOOR; }
@@ -394,14 +393,21 @@
         if (factor > 1 && pose.h > 1.5e6) { // the globe swings back to the middle on the way out to space
             pose.pitch += (-PI / 2 - pose.pitch) * Math.min(1, (factor - 1) * 3);
         }
+        if (factor < 1 && pose.h < LOW && pose.pitch < STEEPEST + 10 * RAD) { // on the way down the view tilts into 3D
+            orbit(0, (STEEPEST + 10 * RAD - pose.pitch) * Math.min(1, (1 - factor) * 2.5), T);
+        }
         if (factor < 1 || pose.h < 4e6) { slide(pose, T, x, y); }
         return true;
     };
     // turn and tilt around world point T
     var MAX_TILT = -1.5 * RAD;
+    // The Earth is always 3D: near the ground the camera never looks straight down
+    // (looking straight down on a city loaded far more buildings than tablets could hold)
+    var STEEPEST = -65 * RAD, LOW = 200000;
+    var steep = function () { return pose.h > LOW ? -PI / 2 : STEEPEST; };
     var orbit = function (turn, tilt, T) {
         var v = view(pose), up = C.Ellipsoid.WGS84.geodeticSurfaceNormal(T), away = sub(v.pos, T);
-        tilt = clamp(tilt, -PI / 2 - pose.pitch, Math.max(0, MAX_TILT - pose.pitch));
+        tilt = clamp(tilt, Math.min(0, steep() - pose.pitch), Math.max(0, MAX_TILT - pose.pitch));
         var pos = spin(away, v.right, tilt), dir = spin(v.dir, v.right, tilt), right = v.right;
         if (tilt > 0) { // stop before the camera goes into the ground
             var g = C.Cartographic.fromCartesian(mix(T, 1, pos, 1)), low = surfaceHeight(g.longitude, g.latitude);
@@ -518,7 +524,7 @@
         } else if (drag.kind === 'orbit') { orbit(dx * 0.006, dy * 0.005, drag.T); }
         else if (drag.kind === 'look') {
             var k = camera.frustum.fovy / box.clientHeight;
-            pose.heading -= dx * k; pose.pitch = clamp(pose.pitch + dy * k, -PI / 2, 85 * RAD);
+            pose.heading -= dx * k; pose.pitch = clamp(pose.pitch + dy * k, steep(), 85 * RAD);
         } else if (drag.kind === 'right') {
             if (!drag.axis) { drag.axis = Math.abs(at.x - drag.sx) > Math.abs(at.y - drag.sy) * 1.5 ? 'turn' : 'zoom'; }
             if (drag.axis === 'turn') { orbit(dx * 0.006, 0, drag.T); }
@@ -619,9 +625,8 @@
                 keys.shift = e.shiftKey; keys.slow = e.altKey;
             }
             else if (key === 'n') { turnSmoothly(0, null); }
-            else if (key === 'u') { turnSmoothly(null, -PI / 2); }
-            else if (key === 'r') { turnSmoothly(0, -PI / 2); }
-            else if (key === 'o') { flat3d(); }
+            else if (key === 'u') { turnSmoothly(null, steep()); }
+            else if (key === 'r') { turnSmoothly(0, steep()); }
             else if (key === ' ') { stopAll(); }
             else if (key === '/') { searchInput.focus(); searchInput.select(); }
             else if (key === '?') { help.hidden = !help.hidden; }
@@ -730,7 +735,6 @@
         statusText.textContent = degrees(at.latitude, 'N', 'S') + '  ' + degrees(at.longitude, 'E', 'W') +
             (elevation !== undefined && pose.h < 2e6 ? '  \u00b7  Elevation: ' + metres(elevation) : '') + '  \u00b7  Camera: ' + metres(pose.h);
         compassNeedle.style.transform = 'rotate(' + (-pose.heading / RAD) + 'deg)';
-        tiltButton.textContent = pose.pitch > -80 * RAD ? '2D' : '3D';
     };
 
     // =====================================================================
@@ -2023,14 +2027,12 @@
     // =====================================================================
     //  BUTTONS AND SEARCH
     // =====================================================================
-    var flat3d = function () { turnSmoothly(null, pose.pitch > -80 * RAD ? -PI / 2 : -35 * RAD, 900); };
     var goToSpace = function () { flyTo(pose.lon, pose.lat, spaceRange() - R, 0, -PI / 2, 2.5, 0); };
     var button = function (name, fn) { win.querySelector('.Open_Earth_' + name).addEventListener('click', function () { if (ready) { fn(); } this.blur(); }); };
     button('Zoom_In_Button', function () { var m = middle(); addZoom(0.8, m.x, m.y); });
     button('Zoom_Out_Button', function () { var m = middle(); addZoom(-0.8, m.x, m.y); });
-    button('Tilt_Button', flat3d);
     // compass: first press points north, a second press also looks straight down
-    button('Compass_Button', function () { var h = C.Math.negativePiToPi(pose.heading); turnSmoothly(0, Math.abs(h) > 0.02 ? null : -PI / 2); });
+    button('Compass_Button', function () { turnSmoothly(0, null); }); // points north
     button('Help_Button', function () { help.hidden = !help.hidden; });
     button('Credits_Button', function () { credits.classList.toggle('Open_Earth_Credits_Folded'); });
     button('Locate_Button', function () { locate(); });
@@ -2130,9 +2132,8 @@
         search: when(function (text) { flyToSearch(text); }),
         locate: when(function () { locate(); }),
         space: when(function () { goToSpace(); }),
-        flat3d: when(function () { flat3d(); }),
         north: when(function () { turnSmoothly(0, null); }),
-        down: when(function () { turnSmoothly(null, -PI / 2); }),
+        down: when(function () { turnSmoothly(null, steep()); }),
         zoom: when(function (step) { var m = middle(); addZoom(step, m.x, m.y); }),
         // the camera as plain numbers (degrees, metres) to save a view, and going back to it
         view: function () { return { lon: pose.lon / RAD, lat: pose.lat / RAD, h: pose.h, heading: pose.heading / RAD, pitch: pose.pitch / RAD }; },

@@ -168,8 +168,7 @@
         var e = E(), list = [
             { name: 'Go to space', run: function () { e.space(); } },
             { name: 'North up', hint: 'N', run: function () { e.north(); } },
-            { name: 'Look straight down', hint: 'U', run: function () { e.down(); } },
-            { name: 'Switch 2D / 3D', hint: 'O', run: function () { e.flat3d(); } },
+            { name: 'Look down', hint: 'U', run: function () { e.down(); } },
             { name: 'My location', hint: 'Ctrl I', run: function () { e.locate(); } },
             { name: 'Save this view', run: saveView },
             { name: (layers.buildings ? 'Hide' : 'Show') + ' buildings', run: function () { setLayer('buildings', !layers.buildings); } },
