@@ -62,6 +62,7 @@ var Updater = (function () {
         location.href = o.url;
     };
     var oneFile = function (o) {
+        if (o.browser) { fromBrowser(o); return; }
         if (o.ready) { // already downloaded: open Downloads, where the one file sits
             ApkUpdate.openDownloads().catch(function () {});
             say('Tap ' + UPDATE_FILE + ' in Downloads to install Open Earth ' + o.version + ' \u2014 your saved views stay.');
@@ -87,7 +88,11 @@ var Updater = (function () {
                     }
                 }).catch(function () { clearInterval(t); });
             }, 700);
-        }).catch(function () { fromBrowser(o); });
+        }).catch(function (e) {
+            // show why, instead of quietly making another browser copy
+            say('The app could not download the update itself (' + (e && (e.message || e.code) || e) + '). Tap "Download in browser" to get it the old way.');
+            o.browser = true; now.textContent = 'Download in browser'; now.disabled = false; later.disabled = false;
+        });
     };
     later.addEventListener('click', function () { win.hidden = true; badge(true); });
     now.addEventListener('click', function () {
