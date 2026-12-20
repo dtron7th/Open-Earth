@@ -50,6 +50,45 @@ var Updater = (function () {
     };
     var say = function (t) { text.textContent = t; };
     var progress = function (pct) { bar.hidden = false; bar.firstElementChild.style.width = Math.max(0, Math.min(100, pct)) + '%'; };
+
+    /* ---------- one update file ----------
+       The APK is downloaded by the app itself (ApkUpdate plugin) into Downloads as ONE file, OpenEarth-update.apk.
+       Each update deletes the last one first, so there are no more "(1)", "(2)", "(3)" copies. */
+    var ApkUpdate = native && Cap.registerPlugin ? Cap.registerPlugin('ApkUpdate') : null;
+    var UPDATE_FILE = 'OpenEarth-update.apk';
+    var fromBrowser = function (o) { // older way, only if the app's own download can't start
+        say('Downloading Open Earth ' + o.version + ' from GitHub. When it finishes, tap the download to install it \u2014 your saved views stay.');
+        later.disabled = false; later.textContent = 'Close';
+        location.href = o.url;
+    };
+    var oneFile = function (o) {
+        if (o.ready) { // already downloaded: open Downloads, where the one file sits
+            ApkUpdate.openDownloads().catch(function () {});
+            say('Tap ' + UPDATE_FILE + ' in Downloads to install Open Earth ' + o.version + ' \u2014 your saved views stay.');
+            now.disabled = false; later.disabled = false; later.textContent = 'Close';
+            return;
+        }
+        
+        if (!ApkUpdate) { fromBrowser(o); return; }
+        ApkUpdate.download({ url: o.url, fileName: UPDATE_FILE, title: 'Open Earth ' + o.version }).then(function () {
+            say('Downloading Open Earth ' + o.version + '\u2026'); progress(0);
+            later.disabled = false; later.textContent = 'Hide';
+            var t = setInterval(function () {
+                ApkUpdate.status().then(function (s) {
+                    if (s.total > 0) { progress(100 * s.bytes / s.total); }
+                    if (s.state === 'done') {
+                        clearInterval(t); progress(100); o.ready = true;
+                        say('Open Earth ' + o.version + ' is downloaded as ' + UPDATE_FILE + ' (it replaces the last update file). Tap Install, then tap that file \u2014 your saved views stay.');
+                        now.textContent = 'Install'; now.disabled = false; later.textContent = 'Close';
+                    } else if (s.state === 'failed' || s.state === 'none') {
+                        clearInterval(t);
+                        say('The download did not finish. Check the internet connection and try again.');
+                        now.textContent = 'Try again'; now.disabled = false; later.disabled = false;
+                    }
+                }).catch(function () { clearInterval(t); });
+            }, 700);
+        }).catch(function () { fromBrowser(o); });
+    };
     later.addEventListener('click', function () { win.hidden = true; badge(true); });
     now.addEventListener('click', function () {
         var o = offer;
@@ -70,9 +109,7 @@ var Updater = (function () {
                 Play.startFlexibleUpdate().catch(failed);
             } else { Play.openAppStore(); win.hidden = true; }
         } else if (o.source === 'github') {
-            say('Downloading Open Earth ' + o.version + ' from GitHub. When it finishes, tap the download to install it \u2014 your saved views stay.');
-            later.disabled = false; later.textContent = 'Close';
-            location.href = o.url; // the app hands GitHub links to the browser, which downloads the APK
+            oneFile(o);
         }
     });
 

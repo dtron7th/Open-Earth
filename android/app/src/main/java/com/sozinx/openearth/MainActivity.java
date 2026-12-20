@@ -33,6 +33,8 @@ public class MainActivity extends BridgeActivity {
             } catch (Throwable ignored) { }
             if (before != null) { before.uncaughtException(thread, error); }
         });
+        // one update file in Downloads instead of a new copy every update (see ApkUpdatePlugin)
+        registerPlugin(ApkUpdatePlugin.class);
         super.onCreate(savedInstanceState);
         fullScreen();
 
