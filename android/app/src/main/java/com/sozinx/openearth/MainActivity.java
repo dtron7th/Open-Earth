@@ -40,6 +40,8 @@ public class MainActivity extends BridgeActivity {
 
             @Override
             public void onPageLoaded(WebView webView) {
+                // tell the update window where Open Earth was installed from (Google Play, or an APK from GitHub)
+                webView.evaluateJavascript("window.__openEarthInstaller='" + installer() + "'", null);
                 SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
                 if (p.getBoolean("restarted", false)) {
                     p.edit().putBoolean("restarted", false).apply();
@@ -47,6 +49,20 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    private String installer() {
+        try {
+            String who;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                who = getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName();
+            } else {
+                who = getPackageManager().getInstallerPackageName(getPackageName());
+            }
+            return who == null ? "" : who.replaceAll("[^A-Za-z0-9._]", "");
+        } catch (Throwable e) {
+            return "";
+        }
     }
 
     @Override

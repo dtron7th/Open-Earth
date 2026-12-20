@@ -96,6 +96,9 @@ var Updater = (function () {
         if (!native) { if (byHand) { note('This is the web copy: reload the page for the newest version. The tablet app updates itself.'); } return Promise.resolve(false); }
         return info().then(function () {
             showVersion();
+            // Google Play only updates copies it installed itself. A copy installed from an APK (GitHub)
+            // gets "no update" from Google Play, so it checks this repo's GitHub releases instead.
+            if (window.__openEarthInstaller !== 'com.android.vending') { return fromGitHub(byHand); }
             return Play.getAppUpdateInfo().then(function (i) {
                 if (i.currentVersionName) { current.version = i.currentVersionName; }
                 if (i.updateAvailability === 2) {
@@ -106,7 +109,7 @@ var Updater = (function () {
                 if (byHand) { note('Open Earth is up to date (' + current.version + ').'); }
                 return false;
             }, function () {
-                return fromGitHub(byHand); // not installed from Google Play: use GitHub releases
+                return fromGitHub(byHand);
             });
         }).catch(function (e) { if (byHand) { note('Could not check for updates: ' + (e && e.message || e)); } return false; });
     };
@@ -123,7 +126,7 @@ var Updater = (function () {
         }
         var c = $('[data-do="check-update"]');
         if (c) { c.addEventListener('click', function () { if (offer && win.hidden) { open(offer); } else { check(true); } }); }
-        setTimeout(function () { check(false); }, 3000); // every start, like the Snippet Tool
+        setTimeout(function () { check(false); }, 4000); // every start, like the Snippet Tool
     };
     return { init: init, check: check, versionText: versionText, native: native, REPO: REPO };
 })();
