@@ -292,7 +292,7 @@
     var mode = function () {
         var e = E();
         if (!e || !e.isReady()) { modeBox.textContent = 'Loading'; return; }
-        modeBox.textContent = e.isGoogle() ? 'Google 3D' : inScan(e.view()) ? 'Scan city' : 'Open data';
+        modeBox.textContent = e.isGoogle() ? 'Google 3D' : lookMode() === 'detailed' && inScan(e.view()) ? 'Scan city' : 'Open data';
     };
     var modeSoon = function () { clearTimeout(modeTimer); modeTimer = setTimeout(mode, 150); };
     var net = function () { netBox.textContent = navigator.onLine ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !navigator.onLine); };
@@ -314,6 +314,13 @@
         if (!$('.Open_Earth_Tab_World').classList.contains('Open_Earth_Tab_Active')) { showPage('World'); return true; }
         return false;
     };
+
+    // ================= building look (Layers) =================
+    var lookMode = function () { try { return localStorage.getItem('Open_Earth_Buildings') === 'detailed' ? 'detailed' : 'gray'; } catch (e) { return 'gray'; } };
+    $$('[data-look]').forEach(function (b) {
+        b.classList.toggle('On', b.dataset.look === lookMode());
+        b.addEventListener('click', function () { if (b.dataset.look !== lookMode() && E()) { E().buildings(b.dataset.look); } });
+    });
 
     // ================= graphics and crash recovery =================
     var graphicsMode = function () { try { return localStorage.getItem('Open_Earth_Graphics') || 'full'; } catch (e) { return 'full'; } };

@@ -54,6 +54,10 @@
     var LITE = false;
     try { LITE = localStorage.getItem('Open_Earth_Graphics') === 'lite'; } catch (e) { /* storage is switched off */ }
     var MSAA = MOBILE || LITE ? 1 : 2;
+    // building look (Layers): 'gray' (default) = plain gray 3D buildings from map data, no scans or roof photos;
+    // 'detailed' = photo roofs, drawn walls and the laser-scan cities
+    var GRAY = true;
+    try { GRAY = localStorage.getItem('Open_Earth_Buildings') !== 'detailed'; } catch (e) { /* storage is switched off */ }
 
     var C = null;            // the Cesium library
     var widget = null, scene = null, camera = null;
@@ -775,7 +779,7 @@
     // info = wall length, wall height, style + seed, colour
     // styles: 0 roof with photo, 1 house, 2 brick or stone, 3 glass, 4 warehouse, 6 plain (trim, machines), 7 siding, 8 parking deck, 9 concrete piers, 10 painted or metal roof
     var FS = [
-        'uniform sampler2D u_photo; uniform float u_hasPhoto;',
+        'uniform sampler2D u_photo; uniform float u_hasPhoto; uniform float u_gray;',
         'in vec2 v_st; flat in vec4 v_info; in vec3 v_ec; in vec3 v_n; in vec3 v_p; flat in vec3 v_up;',
         NOISE,
         // soft-edged bar between a and b; when it gets smaller than a pixel it blends to its average, so far walls do not flicker
@@ -788,6 +792,14 @@
         '    float sun = max(0.0, dot(n, normalize(vec3(-0.45, -0.70, 0.72))));',
         '    vec3 light = vec3(0.60, 0.635, 0.70) + vec3(0.54, 0.50, 0.42) * sun;', // blue shade, warm sun
         '    vec3 col = base; float u = v_st.x, v = v_st.y, len = v_info.x, H = v_info.y, wu = fwidth(u), wv = fwidth(v);',
+        // plain gray buildings: one soft gray, lit by the sun, roofs a little lighter than walls
+        '    if (u_gray > 0.5) {',
+        '        float up = dot(n, vec3(0.0, 0.0, 1.0));',
+        '        col = vec3(0.80, 0.81, 0.83) * (up > 0.7 ? 1.06 : 0.96);',
+        '        col *= 0.72 + 0.28 * smoothstep(-0.5, min(9.0, 3.0 + H * 0.2), v) + (up > 0.7 ? 0.28 : 0.0);',
+        '        out_FragColor = vec4(haze(col * (vec3(0.62, 0.64, 0.68) + vec3(0.46, 0.45, 0.42) * sun), d), 1.0);',
+        '        return;',
+        '    }',
         '    if (style < 0.5) {',
         '        vec2 uv = (v_st + 0.25) / 1.5;',
         '        vec3 photo = pow(texture(u_photo, clamp(uv, 0.002, 0.998)).rgb, vec3(0.87)) * 1.08;',
@@ -904,7 +916,7 @@
             this.command = new C.DrawCommand({
                 owner: this, primitiveType: C.PrimitiveType.TRIANGLES, vertexArray: this.va, shaderProgram: shader, renderState: renderState,
                 modelMatrix: this.matrix, boundingVolume: this.sphere, pass: C.Pass.OPAQUE,
-                uniformMap: { u_photo: function () { return me.photo || blankTexture; }, u_hasPhoto: function () { return me.photo ? 1 : 0; } }
+                uniformMap: { u_photo: function () { return me.photo || blankTexture; }, u_hasPhoto: function () { return me.photo ? 1 : 0; }, u_gray: function () { return GRAY ? 1 : 0; } }
             });
             this.mesh = null;
         }
@@ -1615,7 +1627,7 @@
         var matrix = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromRadians(lon, lat, 0)), ground = function (u, v) { return readHeight(tile.grid, u * 256, v * 256); };
         var m = new Mesh(), list = tile.cells[cell.x + ',' + cell.y] || [];
         list.forEach(function (f, index) {
-            var scan = scans.byId.get(f.p.id), seed = hash((cell.X + f.x * 1e5) | 0, (cell.Y + f.y * 1e5) | 0);
+            var scan = GRAY ? null : scans.byId.get(f.p.id), seed = hash((cell.X + f.x * 1e5) | 0, (cell.Y + f.y * 1e5) | 0);
             if (scan && scan.p) {
                 if (!cell.level && scan.h < 9) { return; }
                 addScanned(m, { scan: scan, unit: scan.unit, x: lx(lonToX(scan.o[0] * RAD, 14) % 1), y: ly(latToY(scan.o[1] * RAD, 14) % 1), seed: seed, p: f.p, level: cell.level }, east / 2);
@@ -1653,6 +1665,7 @@
         return fetch(fill(PHOTO_URL, z, x, y)).then(function (r) { if (!r.ok) { throw new Error('no photo'); } return r.blob(); }).then(function (b) { return createImageBitmap(b); });
     };
     var loadRoofs = function (cell, zoom) {
+        if (GRAY) { cell.photoZoom = zoom; return; } // gray buildings need no roof photos
         photosBusy++;
         cell.photoZoom = zoom;
         var n = Math.pow(2, zoom - 16), size = zoom === 19 ? 2048 : zoom === 18 ? 1024 : 512, px = size / (n * 1.5), canvas = document.createElement('canvas'), jobs = [], missing = 0;
@@ -1690,7 +1703,7 @@
         var here = { lon: pose.lon, lat: pose.lat };
         here.lat += ahead * Math.cos(pose.heading) / R; here.lon += ahead * Math.sin(pose.heading) / R / Math.cos(pose.lat);
         var size = EARTH * Math.cos(here.lat) / 65536, fx = lonToX(here.lon, 16), fy = latToY(here.lat, 16), cxm = lonToX(pose.lon, 16), cym = latToY(pose.lat, 16);
-        findScan(pose.lon, pose.lat);
+        if (!GRAY) { findScan(pose.lon, pose.lat); }
         updateTrees(here, above);
         var fullR = 1900 * reachScale, bigR = clamp(2400 + above * 0.4, 2400, 4200) * reachScale, reach = Math.ceil(bigR / size), want = [];
         for (var Y = Math.floor(fy) - reach; Y <= fy + reach; Y++) {
@@ -2176,6 +2189,12 @@
         setKey: function (key) { setKey(key || ''); },
         hasKey: function () { return !!(GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN); },
         // graphics: 'full' or 'lite' (less memory); takes effect after the app restarts
+        // building look: 'gray' or 'detailed'; takes effect after the app restarts
+        buildings: function (mode) {
+            if (mode === undefined) { return GRAY ? 'gray' : 'detailed'; }
+            try { localStorage.setItem('Open_Earth_Buildings', mode); } catch (e) { /* storage is off */ }
+            location.reload();
+        },
         graphics: function (mode) {
             if (mode === undefined) { return LITE ? 'lite' : 'full'; }
             try { localStorage.setItem('Open_Earth_Graphics', mode); } catch (e) { /* storage is off */ }
