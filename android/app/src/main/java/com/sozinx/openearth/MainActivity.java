@@ -18,6 +18,17 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // crash report: if the app itself crashes, keep the error so the next start can show it
+        final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                java.io.StringWriter w = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(w));
+                String text = w.toString();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("crash", text.length() > 3000 ? text.substring(0, 3000) : text).commit();
+            } catch (Throwable ignored) { }
+            if (before != null) { before.uncaughtException(thread, error); }
+        });
         super.onCreate(savedInstanceState);
         fullScreen();
 
@@ -33,7 +44,8 @@ public class MainActivity extends BridgeActivity {
             @Override
             public boolean onRenderProcessGone(WebView webView, RenderProcessGoneDetail detail) {
                 Log.w("OpenEarth", "web page stopped (crash: " + detail.didCrash() + "), restarting");
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("restarted", true).apply();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("restarted", true)
+                    .putString("gone", "The map page was stopped by Android (" + (detail.didCrash() ? "it crashed" : "Android needed the memory") + ", priority " + detail.rendererPriorityAtExit() + ")").commit();
                 recreate();
                 return true;
             }
@@ -43,6 +55,11 @@ public class MainActivity extends BridgeActivity {
                 // tell the update window where Open Earth was installed from (Google Play, or an APK from GitHub)
                 webView.evaluateJavascript("window.__openEarthInstaller='" + installer() + "'", null);
                 SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+                String report = (p.getString("gone", "") + "\n" + p.getString("crash", "")).trim();
+                if (!report.isEmpty()) {
+                    p.edit().remove("gone").remove("crash").apply();
+                    webView.evaluateJavascript("window.__openEarthNativeReport && window.__openEarthNativeReport(" + org.json.JSONObject.quote(report) + ")", null);
+                }
                 if (p.getBoolean("restarted", false)) {
                     p.edit().putBoolean("restarted", false).apply();
                     webView.evaluateJavascript("window.__openEarthCrashed && window.__openEarthCrashed()", null);

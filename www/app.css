@@ -258,3 +258,4 @@ svg.Fill { stroke: none; }
 .Update_Notes { margin: -4px 0 16px; padding: 10px; max-height: 160px; overflow: auto; border-radius: 6px; background: var(--raised); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
 .Update_Notes b { display: block; margin-bottom: 4px; color: var(--bright); }
 .Activity_Button .Badge { position: absolute; right: 9px; top: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-style: normal; }
+.Crash_Text { margin: -4px 0 16px; padding: 10px; max-height: 40vh; overflow: auto; border-radius: 6px; background: var(--raised); font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
