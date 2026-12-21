@@ -272,3 +272,8 @@ svg.Fill { stroke: none; }
 .Update_Notes b { display: block; margin-bottom: 4px; color: var(--bright); }
 .Activity_Button .Badge { position: absolute; right: 9px; top: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-style: normal; }
 .Crash_Text { margin: -4px 0 16px; padding: 10px; max-height: calc(40vh / var(--z)); overflow: auto; border-radius: 6px; background: var(--raised); font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.Tiles_Input {
+    width: 100%; box-sizing: border-box; height: 38px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--bright); outline: none;
+    user-select: text; -webkit-user-select: text;
+}
+.Tiles_Input:focus { border-color: var(--accent); }

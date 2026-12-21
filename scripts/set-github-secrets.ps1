@@ -1,4 +1,4 @@
-# Open Earth one-time setup, like Barn IDE's "Set GitHub Secrets.bat":
+﻿# Open Earth one-time setup, like Barn IDE's "Set GitHub Secrets.bat":
 #   1. moves the build file into .github\workflows (Windows tools can't write there for Claude)
 #   2. sets the GitHub secrets the build needs, using the GitHub CLI (gh)
 # The signing key comes from the "Open Earth signing key.txt" file Claude sent you.
@@ -107,7 +107,18 @@ try {
         Write-Host '  PLAY_SERVICE_ACCOUNT_JSON set' -ForegroundColor Green
     }
 
-    # 5. Google's scanned 3D cities by default (optional)
+    # 5. Cesium ion token: every building on Earth from OGC 3D Tiles (Cesium OSM Buildings)
+    Write-Host ''
+    Write-Host 'Get a free token at https://ion.cesium.com/tokens (sign up, then copy the Default token).' -ForegroundColor Gray
+    $a = Read-Host 'Add the Cesium ion token (3D Tiles buildings for the whole world) now? (y/n)'
+    if ($a -eq 'y') {
+        Write-Host 'Paste the token when GitHub asks for the secret value (it stays hidden), then press Enter.' -ForegroundColor Yellow
+        gh secret set OPEN_EARTH_CESIUM_TOKEN --repo $repo
+        if ($LASTEXITCODE -ne 0) { throw 'Could not set OPEN_EARTH_CESIUM_TOKEN.' }
+        Write-Host '  OPEN_EARTH_CESIUM_TOKEN set' -ForegroundColor Green
+    }
+
+    # 6. Google's scanned 3D cities (optional)
     Write-Host ''
     $a = Read-Host 'Add the Google 3D key (Google Maps key with Map Tiles API, starts with AIza) now? (y/n)'
     if ($a -eq 'y') {

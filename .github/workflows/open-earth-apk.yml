@@ -67,6 +67,10 @@ jobs:
         run: npm ci
 
       - name: Copy the web app and Cesium (the 3D engine) into the Android project
+        env:
+          # Google's scanned 3D cities by default (repo secrets; either one)
+          OPEN_EARTH_GOOGLE_MAPS_KEY: ${{ secrets.OPEN_EARTH_GOOGLE_MAPS_KEY }}
+          OPEN_EARTH_CESIUM_TOKEN: ${{ secrets.OPEN_EARTH_CESIUM_TOKEN }}
         run: npm run sync
 
       - name: Version

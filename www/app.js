@@ -33,7 +33,7 @@
         side.hidden = already; // pressing the open panel's button again closes it, like VS Code
         if (!side.hidden && narrow()) { toggleAgent(false); } // on a narrow screen only one panel floats at a time
         store.set('panel', name); store.set('side', !side.hidden);
-        if (!side.hidden && name === 'Scans') { fillScans(); }
+        if (!side.hidden && name === 'Scans') { fillScans(); fillTiles(); }
         if (!side.hidden && name === 'Settings') { keyNote(); }
         $('[data-toggle="side"]').classList.toggle('On', !side.hidden);
     };
@@ -69,7 +69,7 @@
     });
     var setLayer = function (name, on) { var box = $('[data-layer="' + name + '"]'); box.checked = on; box.dispatchEvent(new Event('change')); };
     var cityButtons = function () {
-        var e = E(), has = !!(e && e.hasGoogle()), google = !!(e && e.isGoogle());
+        var e = E(), has = !!(e && (e.canGoogle ? e.canGoogle() : e.hasGoogle())), google = !!(e && e.isGoogle());
         $('[data-city="scan"]').classList.toggle('On', !google);
         $('[data-city="google"]').classList.toggle('On', google);
         $('[data-city="google"]').disabled = !has;
@@ -151,6 +151,26 @@
         fetch('open-earth-scans/index.json').then(function (r) { return r.json(); }).then(function (j) { scanList = j.scans || []; draw(); })
             .catch(function () { list.innerHTML = '<p class="Empty_Line">The scan list could not be read</p>'; });
     };
+    // ================= your own 3D Tiles scans =================
+    var fillTiles = function () {
+        var list = $('[data-list="tiles"]'), e = E();
+        list.innerHTML = '';
+        var items = e && e.tilesList ? e.tilesList() : [];
+        if (!items.length) { list.innerHTML = '<p class="Empty_Line">No 3D Tiles scans yet</p>'; return; }
+        items.forEach(function (t) {
+            var r = row({ name: t.name, sub: t.failed ? 'Did not load - check the link' : t.ready ? '3D Tiles' : 'Loading...' }, icon.scan, function () { E().removeTiles(t.i); fillTiles(); });
+            r.addEventListener('click', function (ev) { if (ev.target.closest('.Row_X')) { return; } ev.stopImmediatePropagation(); showPage('World'); E().flyToTiles(t.i); }, true);
+            list.appendChild(r);
+        });
+    };
+    $('[data-do="add-tiles"]').addEventListener('click', function () {
+        var input = $('.Tiles_Input'), url = input.value.trim(), b = this;
+        if (!url || !E()) { return; }
+        b.disabled = true; b.textContent = 'Loading...';
+        E().addTiles(url).then(function () { input.value = ''; fillTiles(); }, function () { alert('That 3D Tiles link did not load. It must be a tileset.json the tablet can reach, or a Cesium ion asset number your token can open.'); })
+            .then(function () { b.disabled = false; b.textContent = 'Add scan'; });
+    });
+    document.addEventListener('Open_Earth_Ready', function () { setTimeout(fillTiles, 4000); });
     var inScan = function (v) {
         return (scanList || []).some(function (s) { var b = s.box; return v.lon >= b[0] && v.lon <= b[2] && v.lat >= b[1] && v.lat <= b[3] && v.h < 6000; });
     };
@@ -158,6 +178,7 @@
     // ================= settings =================
     var keyNote = function () {
         var e = E();
+        if (!$('[data-note="key"]')) { return; }
         $('[data-note="key"]').textContent = e && e.hasKey() ? 'A token is saved on this tablet.' : 'No token saved: the Earth uses free open data.';
     };
     $$('.Open_Earth_Key_Use, .Open_Earth_Key_Clear').forEach(function (b) { b.addEventListener('click', function () { setTimeout(keyNote, 50); setTimeout(cityButtons, 50); }); });
@@ -292,7 +313,7 @@
     var mode = function () {
         var e = E();
         if (!e || !e.isReady()) { modeBox.textContent = 'Loading'; return; }
-        modeBox.textContent = e.isGoogle() ? 'Google 3D' : lookMode() === 'detailed' && inScan(e.view()) ? 'Scan city' : 'Open data';
+        modeBox.textContent = e.isGoogle() ? 'Google 3D' : e.tiles3d && e.tiles3d() ? '3D Tiles' : lookMode() === 'detailed' && inScan(e.view()) ? 'Scan city' : 'Open data';
     };
     var modeSoon = function () { clearTimeout(modeTimer); modeTimer = setTimeout(mode, 150); };
     var net = function () { netBox.textContent = navigator.onLine ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !navigator.onLine); };
