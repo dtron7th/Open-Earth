@@ -236,7 +236,7 @@
             { name: 'North up', hint: 'N', run: function () { e.north(); } },
             { name: 'Switch 2D / 3D', hint: 'O', run: function () { e.flat3d(); } },
             { name: 'Look straight down (2D)', hint: 'U', run: function () { e.down(); } },
-            { name: (window.Open_Earth_Fields.isOn() ? 'Hide' : 'Highlight') + ' fields', run: function () { window.Open_Earth_Fields.toggle(); } },
+            { name: window.Open_Earth_Fields.isOn() ? 'Stop picking fields' : 'Pick a field', run: function () { window.Open_Earth_Fields.toggle(); } },
             { name: 'My location', hint: 'Ctrl I', run: function () { e.locate(); } },
             { name: 'Save this view', run: saveView },
             { name: (layers.buildings ? 'Hide' : 'Show') + ' 3D buildings', run: function () { setLayer('buildings', !layers.buildings); } },

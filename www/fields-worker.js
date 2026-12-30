@@ -1,13 +1,13 @@
 /* Open Earth - finds the individual farm fields in a satellite photo. Runs beside the app (a web worker), so the Earth keeps moving.
    In:  { w, h, rgba, mask, metres }   mask: 1 = road, water, building, 2 = woods, town (from the map)   metres: size of one pixel
-   Out: [{ rings: [[x, y, ...], ...], cut }]   in photo pixels; the first ring is the outside, the others are holes
+   Out: [{ rings: [[x, y, ...]], cut }]   the outside of each field in photo pixels, as straight sides and corners
    1. smooth the photo without blurring its edges   2. measure the edges   3. every calm patch between edges is a start
    4. grow the starts until they meet   5. join neighbours that look the same   6. keep what looks like a field, draw round it */
 var findFields = function (job) {
     'use strict';
     var w = job.w, h = job.h, n = w * h, src = job.rgba, mask = job.mask, mpp = job.metres, i, x, y, c;
     var MIN_AREA = 3000 / (mpp * mpp);          // 0.3 hectare (0.75 acre)
-    var EDGE = 3.2, JOIN = 6.5;
+    var EDGE = 3.2, JOIN = 6.5, PAD = Math.max(1, Math.min(9, Math.round(9 / mpp))) + 2; // PAD: free pixels around a field while its shape is cleaned
 
     // ---- colours as lightness, red-green, blue-yellow (close to how eyes compare them) ----
     var cube = new Float32Array(1200), lin = new Float32Array(256);
@@ -166,6 +166,34 @@ var findFields = function (job) {
         walls[A].forEach(function (wall, o) { offer(A, o, wall); });
     }
 
+    // a patch that lies inside one field (wet ground, a bare spot, a clump of trees) belongs to that field
+    var order = [], rim = new Float64Array(count + 1);
+    for (i = 0; i < n; i++) { x = i % w; if (label[i] && (x === 0 || x === w - 1 || i < w || i >= n - w || !label[i - 1] || !label[i + 1] || !label[i - w] || !label[i + w])) { rim[root(label[i])]++; } }
+    for (i = 1; i <= count; i++) { if (parent[i] === i && size[i]) { order.push(i); } }
+    order.sort(function (a, b) { return size[a] - size[b]; });
+    order.forEach(function (b) {
+        var most = null, host = 0, all = rim[b];
+        walls[b].forEach(function (wall, o) { all += wall.n; if (!most || wall.n > most.n) { most = wall; host = o; } });
+        if (!most || size[host] < size[b]) { return; }
+        var part = most.n / all, wander = most.n / (most.x1 - most.x0 + most.y1 - most.y0 + 2);
+        var e0 = m0[host] / size[host] - m0[b] / size[b], e1 = m1[host] / size[host] - m1[b] / size[b], e2 = m2[host] / size[host] - m2[b] / size[b];
+        var alike = Math.sqrt(e0 * e0 * 0.8 + (e1 * e1 + e2 * e2) * 1.6) < 14 && most.e / most.n < 11;
+        if (!(part > 0.9 || (part > 0.5 && wander > 1.45) || (alike && part > 0.18 && wander > 1.2))) { return; }
+        parent[b] = host; size[host] += size[b]; rim[host] += rim[b];
+        walls[host].delete(b);
+        walls[b].forEach(function (wall, o) {
+            if (o === host) { return; }
+            walls[o].delete(b);
+            var mine = walls[host].get(o);
+            if (mine) {
+                mine.n += wall.n; mine.e += wall.e;
+                mine.x0 = Math.min(mine.x0, wall.x0); mine.x1 = Math.max(mine.x1, wall.x1); mine.y0 = Math.min(mine.y0, wall.y0); mine.y1 = Math.max(mine.y1, wall.y1);
+            } else { walls[host].set(o, wall); walls[o].set(host, wall); }
+        });
+        m0[host] *= size[host] / (size[host] - size[b]); m1[host] *= size[host] / (size[host] - size[b]); m2[host] *= size[host] / (size[host] - size[b]); // the field keeps its own colour
+        walls[b] = null;
+    });
+
     // ---- 6. what is left: is it a field? ----
     var box = new Map();
     for (i = 0; i < n; i++) {
@@ -185,7 +213,7 @@ var findFields = function (job) {
         if (b < -6) { return; }                                 // blue: water, roofs
         if (l > 78 && Math.abs(a) < 3 && Math.abs(b) < 4) { return; } // concrete, snow, big roofs
         // this field alone, with a clear edge around it
-        var W = q.x1 - q.x0 + 7, H = q.y1 - q.y0 + 7, m = new Uint8Array(W * H), x, y, i, k;
+        var W = q.x1 - q.x0 + 1 + 2 * PAD, H = q.y1 - q.y0 + 1 + 2 * PAD, m = new Uint8Array(W * H), x, y, i, k;
         for (y = q.y0; y <= q.y1; y++) {
             for (x = q.x0; x <= q.x1; x++) {
                 i = y * w + x;
@@ -193,18 +221,18 @@ var findFields = function (job) {
                 // the hedge or track the flood ran over is not part of the field
                 var off = Math.abs(a0[i] - l) + Math.abs(a1[i] - a) + Math.abs(a2[i] - b);
                 if (edge[i] > EDGE * 1.5 && off > 11) { continue; }
-                m[(y - q.y0 + 3) * W + x - q.x0 + 3] = 1;
+                m[(y - q.y0 + PAD) * W + x - q.x0 + PAD] = 1;
             }
         }
-        shape(m, W, H, 2, MIN_AREA).forEach(function (m) { // same colour on both sides of a road: each piece is its own field
-        var rings = outline(m, W, H, MIN_AREA * 0.35);
+        shape(m, W, H, Math.max(2, Math.round(5 / mpp)), MIN_AREA).forEach(function (piece) { // same colour on both sides of a road: each piece is its own field
+        var rings = outline(piece.m, piece.W, piece.H);
         if (!rings.length) { return; }
         var area = Math.abs(ringArea(rings[0])), around = 0, R = rings[0];
-        for (k = 0; k < R.length; k += 2) { var e = (k + 2) % R.length; around += Math.hypot(R[e] - R[k], R[e + 1] - R[k + 1]); }
+        for (k = 0; k < R.length; k += 2) { var e = (k + 2) % R.length; around += Math.hypot(R[e] - R[k], R[e + 1] - R[k + 1]) * 0.8; }
         if (area < MIN_AREA || 4 * Math.PI * area / (around * around) < 0.09) { return; } // thin strips and spiders
         var cut = false;
-        for (k = 0; k < R.length; k += 2) { var ex = R[k] + q.x0 - 3, ey = R[k + 1] + q.y0 - 3; if (ex <= 4 || ey <= 4 || ex >= w - 5 || ey >= h - 5) { cut = true; } }
-        fields.push({ cut: cut, rings: rings.map(function (g) { return g.map(function (v, k) { return v + (k % 2 ? q.y0 : q.x0) - 3; }); }) });
+        for (k = 0; k < R.length; k += 2) { var ex = R[k] + q.x0 - PAD + piece.x, ey = R[k + 1] + q.y0 - PAD + piece.y; if (ex <= 4 || ey <= 4 || ex >= w - 5 || ey >= h - 5) { cut = true; } }
+        fields.push({ cut: cut, rings: [straight(R).map(function (v, k) { return v + (k % 2 ? q.y0 + piece.y : q.x0 + piece.x) - PAD; })] });
         });
     });
     return fields;
@@ -213,32 +241,48 @@ var findFields = function (job) {
 
     // shave off whiskers (shrink, keep the pieces that are big enough, grow back) and close small dents
     function shape(m, W, H, r, least) {
-        var grow = function (a, rad, val) { // val 1: grow the 1s, val 0: grow the 0s (= shrink)
-            for (var t = 0; t < rad; t++) {
-                var o = a.slice();
-                for (var y = 1; y < H - 1; y++) { for (var x = 1, i = y * W + 1; x < W - 1; x++, i++) { if (a[i] !== val && (a[i - 1] === val || a[i + 1] === val || a[i - W] === val || a[i + W] === val)) { o[i] = val; } } }
-                a = o;
-            }
-            return a;
+        var dent = PAD - 2;
+        var grow = function (a, rad, val, W1, H1) { // val 1: grow the 1s, val 0: grow the 0s (= shrink)
+            var w = W1 || W, h = H1 || H, a2 = a.slice(), line = [], i, x, y, k;
+            var spread = function (list) {
+                var out = [];
+                for (var q = 0; q < list.length; q++) {
+                    var c = list[q], cx = c % w, cy = c / w | 0;
+                    if (cx > 1 && a2[c - 1] !== val) { a2[c - 1] = val; out.push(c - 1); }
+                    if (cx < w - 2 && a2[c + 1] !== val) { a2[c + 1] = val; out.push(c + 1); }
+                    if (cy > 1 && a2[c - w] !== val) { a2[c - w] = val; out.push(c - w); }
+                    if (cy < h - 2 && a2[c + w] !== val) { a2[c + w] = val; out.push(c + w); }
+                }
+                return out;
+            };
+            // only the pixels along the edge can change, so only those are visited
+            for (y = 0; y < h; y++) { for (x = 0, i = y * w; x < w; x++, i++) { if (a[i] === val && ((x && a[i - 1] !== val) || (x < w - 1 && a[i + 1] !== val) || (y && a[i - w] !== val) || (y < h - 1 && a[i + w] !== val))) { line.push(i); } } }
+            for (k = 0; k < rad; k++) { line = spread(line); }
+            return a2;
         };
         var full = grow(grow(m, 1, 1), 1, 0), core = grow(full, r, 0), id = new Int32Array(W * H), good = [], cnt = 0, st = [];
         for (var i = 0; i < core.length; i++) {
             if (!core[i] || id[i]) { continue; }
-            cnt++; var k = 0; st.push(i); id[i] = cnt;
-            while (st.length) { var c = st.pop(); k++; [c - 1, c + 1, c - W, c + W].forEach(function (j) { if (core[j] && !id[j]) { id[j] = cnt; st.push(j); } }); }
-            if (k > least * 0.5) { good.push(cnt); }
+            cnt++; var k = 0, one = { id: cnt, x0: W, x1: 0, y0: H, y1: 0 }; st.push(i); id[i] = cnt;
+            while (st.length) {
+                var c = st.pop(), cx = c % W, cy = c / W | 0; k++;
+                if (cx < one.x0) { one.x0 = cx; } if (cx > one.x1) { one.x1 = cx; } if (cy < one.y0) { one.y0 = cy; } if (cy > one.y1) { one.y1 = cy; }
+                if (core[c - 1] && !id[c - 1]) { id[c - 1] = cnt; st.push(c - 1); } if (core[c + 1] && !id[c + 1]) { id[c + 1] = cnt; st.push(c + 1); }
+                if (core[c - W] && !id[c - W]) { id[c - W] = cnt; st.push(c - W); } if (core[c + W] && !id[c + W]) { id[c + W] = cnt; st.push(c + W); }
+            }
+            if (k > least * 0.5) { good.push(one); }
         }
-        return good.map(function (one) {
-            var o = new Uint8Array(W * H);
-            for (var i = 0; i < o.length; i++) { o[i] = id[i] === one ? 1 : 0; }
-            o = grow(o, r + 1, 1);
-            for (i = 0; i < o.length; i++) { if (!full[i]) { o[i] = 0; } }
-            return o;
+        return good.map(function (one) { // each piece in a frame of its own size
+            var x0 = one.x0 - PAD, y0 = one.y0 - PAD, w1 = one.x1 - one.x0 + 1 + 2 * PAD, h1 = one.y1 - one.y0 + 1 + 2 * PAD, o = new Uint8Array(w1 * h1), x, y, i, j;
+            for (y = Math.max(0, -y0); y < h1 && y + y0 < H; y++) { for (x = Math.max(0, -x0); x < w1 && x + x0 < W; x++) { if (id[(y + y0) * W + x + x0] === one.id) { o[y * w1 + x] = 1; } } }
+            o = grow(o, r + 1, 1, w1, h1);
+            for (y = 0; y < h1; y++) { for (x = 0; x < w1; x++) { i = y * w1 + x; if (o[i]) { j = x + x0 < 0 || y + y0 < 0 || x + x0 >= W || y + y0 >= H ? 0 : full[(y + y0) * W + x + x0]; if (!j) { o[i] = 0; } } } }
+            return { m: grow(grow(o, dent, 1, w1, h1), dent, 0, w1, h1), W: w1, H: h1, x: x0, y: y0 }; // close the dents, each piece by itself so a road between two stays open
         });
     }
 
-    // walk along the pixel edges around the shape, then keep only the corners that matter
-    function outline(m, W, H, hole) {
+    // walk along the pixel edges around the outside of the shape
+    function outline(m, W, H) {
         var from = new Map(), add = function (a, b) { var l = from.get(a); if (l) { l.push(b); } else { from.set(a, [b]); } }, V = W + 1;
         for (var y = 1; y < H - 1; y++) {
             for (var x = 1; x < W - 1; x++) {
@@ -261,8 +305,51 @@ var findFields = function (job) {
             rings.push(ring);
         }
         return rings.map(function (g) { return { g: g, a: ringArea(g) }; }).sort(function (a, b) { return Math.abs(b.a) - Math.abs(a.a); })
-            .filter(function (q, k) { return k === 0 || Math.abs(q.a) > hole; })
-            .map(function (q) { return simple(q.g, 1.5); }).filter(function (g) { return g.length >= 6; });
+            .slice(0, 1)
+            .map(function (q) { return q.g; }).filter(function (g) { return g.length >= 6; });
+    }
+    // straight sides: find the corners, lay the best line along each side, and let the lines meet
+    function straight(p) {
+        var tol = Math.max(2.2, 9 / mpp), n = p.length / 2, c = calm(simple(p, tol)), m = c.length / 2, at = [], from = 0, i, k;
+        if (m < 3) { return p; }
+        for (i = 0; i < m; i++) { for (k = 0; k < n; k++) { var t = (from + k) % n; if (p[2 * t] === c[2 * i] && p[2 * t + 1] === c[2 * i + 1]) { at.push(t); from = t + 1; break; } } }
+        if (at.length !== m) { return c; }
+        var side = at.map(function (a, i) {
+            var b = at[(i + 1) % m]; if (b <= a) { b += n; }
+            var len = b - a, skip = len * 0.12 | 0, sx = 0, sy = 0, xx = 0, yy = 0, xy = 0, num = 0, j, X, Y;
+            for (j = a + skip; j <= b - skip; j++) { sx += p[2 * (j % n)]; sy += p[2 * (j % n) + 1]; num++; }
+            sx /= num; sy /= num;
+            for (j = a + skip; j <= b - skip; j++) { X = p[2 * (j % n)] - sx; Y = p[2 * (j % n) + 1] - sy; xx += X * X; yy += Y * Y; xy += X * Y; }
+            var turn = Math.atan2(2 * xy, xx - yy) / 2;
+            return { x: sx, y: sy, dx: Math.cos(turn), dy: Math.sin(turn), len: len };
+        });
+        var o = [];
+        for (i = 0; i < m; i++) {
+            var A = side[(i + m - 1) % m], B = side[i], cr = A.dx * B.dy - A.dy * B.dx, x = c[2 * i], y = c[2 * i + 1];
+            if (Math.abs(cr) > 0.3 && Math.min(A.len, B.len) > 30 / mpp) {
+                t = ((B.x - A.x) * B.dy - (B.y - A.y) * B.dx) / cr;
+                var X = A.x + A.dx * t, Y = A.y + A.dy * t;
+                if (Math.hypot(X - x, Y - y) < tol * 1.6) { x = X; y = Y; }
+            }
+            o.push(x, y);
+        }
+        return o;
+    }
+    // little teeth along a side (single trees, tractor marks) are flattened
+    function calm(c) {
+        var near = 45 / mpp, small = 15 / mpp;
+        for (;;) {
+            var m = c.length / 2, best = small, at = -1;
+            if (m <= 4) { return c; }
+            for (var i = 0; i < m; i++) {
+                var a = (i + m - 1) % m, b = (i + 1) % m, x = c[2 * i], y = c[2 * i + 1], ax = c[2 * a], ay = c[2 * a + 1], bx = c[2 * b] - ax, by = c[2 * b + 1] - ay;
+                if (Math.min(Math.hypot(x - ax, y - ay), Math.hypot(ax + bx - x, ay + by - y)) > near) { continue; }
+                var d = Math.abs((x - ax) * by - (y - ay) * bx) / (Math.hypot(bx, by) || 1);
+                if (d < best) { best = d; at = i; }
+            }
+            if (at < 0) { return c; }
+            c.splice(2 * at, 2);
+        }
     }
     function simple(p, tol) {
         var n = p.length / 2; if (n < 5) { return p; }

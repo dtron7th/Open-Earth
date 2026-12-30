@@ -1,6 +1,7 @@
 /* Open Earth - the Fields button and the Properties window.
-   Fields button: looks at the satellite photo of the area on screen, finds the individual fields (fields-worker.js) and lays a colour
-   over each one. Tap a field to pick it; its properties (the first one: Color) are in the Properties window on the right.
+   Fields button: turns field picking on and quietly finds the individual fields on screen in the satellite photo (fields-worker.js).
+   Tap a field and that one field is highlighted - one at a time, tapping another moves the highlight. Its properties (the first
+   one: Color) are in the Properties window on the right.
    Colours are kept on this tablet, so a coloured field is still that colour the next time. */
 (function () {
     'use strict';
@@ -11,6 +12,7 @@
     var NAME = 'Open_Earth_Fields', MOST = 1200, KEEP = 300;
     var O = null, C = null;                 // the engine's helpers, and Cesium
     var on = false, busy = false, run = 0, fields = [], picked = null, nextId = 1, scanned = [], layer = null, oldLayers = [], drawTimer = null, failedAt = 0;
+    var asked = null;                       // a tap that is waiting for the fields to be found
 
     // ---- places are kept as map numbers from 0 to 1 (web mercator), like the photo tiles ----
     var RAD = Math.PI / 180;
@@ -49,12 +51,12 @@
     // ---- coloured fields are remembered ----
     var save = function () {
         try {
-            var list = fields.filter(function (f) { return f.color; }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
+            var list = fields.filter(function (f) { return f.color; }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, v: 2, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
             localStorage.setItem(NAME, JSON.stringify(list));
         } catch (e) { /* storage is full or off */ }
     };
     try {
-        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, cut: !!s.cut, rings: s.r })); nextId = Math.max(nextId, s.n + 1); });
+        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, cut: !!s.cut || s.v !== 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); });
     } catch (e) { fields = []; }
 
     // =====================================================================
@@ -78,24 +80,24 @@
             if (f.box[2] < x0 - pad || f.box[0] > x0 + 1 / n + pad || f.box[3] < y0 - pad || f.box[1] > y0 + 1 / n + pad) { return; }
             g.beginPath();
             f.rings.forEach(function (p) { for (var i = 0; i < p.length; i += 2) { g[i ? 'lineTo' : 'moveTo']((p[i] - x0) * k, (p[i + 1] - y0) * k); } g.closePath(); });
-            g.globalAlpha = f.picked ? 0.6 : 0.42; g.fillStyle = f.color; g.fill('evenodd');
+            g.globalAlpha = 0.4; g.fillStyle = f.color; g.fill('evenodd');
             g.globalAlpha = 1;
-            if (f.picked) { g.strokeStyle = '#000000'; g.lineWidth = 6; g.stroke(); g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.stroke(); }
-            else { g.strokeStyle = f.color; g.lineWidth = 2; g.stroke(); }
+            g.strokeStyle = f.color; g.lineWidth = 4; g.stroke();
         });
         return Promise.resolve(c);
     };
+    var drawn = null;
     var clearOld = function () { oldLayers.splice(0).forEach(function (l) { O.scene.imageryLayers.remove(l, true); }); O.scene.requestRender(); };
     var draw = function () {
         clearTimeout(drawTimer); drawTimer = null;
         if (!O) { return; }
         if (layer) { oldLayers.push(layer); layer = null; }
-        if (!on || !fields.length) { clearOld(); return; }
+        if (!on || !picked) { clearOld(); return; }
         var b = [1, 1, 0, 0];
-        var list = fields.map(function (f) {
+        var list = [picked].map(function (f) {
             b[0] = Math.min(b[0], f.box[0]); b[1] = Math.min(b[1], f.box[1]); b[2] = Math.max(b[2], f.box[2]); b[3] = Math.max(b[3], f.box[3]);
-            return { rings: f.rings, box: f.box, color: f.color || PLAIN, picked: f === picked };
-        }).sort(function (a, c) { return a.picked - c.picked; });
+            return { rings: f.rings, box: f.box, color: f.color || PLAIN };
+        });
         var pad = 2e-7, rect = new C.Rectangle((b[0] - pad - 0.5) * 2 * Math.PI, toLat(b[3] + pad), (b[2] + pad - 0.5) * 2 * Math.PI, toLat(b[1] - pad));
         // the new picture goes on first and the old one comes off when it has loaded, so nothing blinks
         layer = O.scene.imageryLayers.addImageryProvider(new Paint(list, rect));
@@ -107,7 +109,8 @@
             clearOld();
         };
         while (oldLayers.length > 1) { O.scene.imageryLayers.remove(oldLayers.shift(), true); }
-        if (oldLayers.length) { oldLayers[0].alpha = 0.5; wait(); }
+        if (oldLayers.length) { if (drawn !== picked) { clearOld(); } else { wait(); } } // another field: the old highlight goes at once
+        drawn = picked;
     };
     var drawSoon = function () { if (!drawTimer) { drawTimer = setTimeout(draw, 90); } };
 
@@ -182,13 +185,12 @@
 
     var scan = function () {
         var area = ground();
-        if (!area) { O.say('Zoom in closer to highlight the fields', 4000); return; }
+        if (!area) { asked = null; O.say('Zoom in closer to pick a field', 4000); return; }
         var mine = ++run, side = Math.max(area[2] - area[0], area[3] - area[1]), z = 17;
         while (z > 13 && side * 256 * Math.pow(2, z) > 1500) { z--; }
         var all = 256 * Math.pow(2, z), px = Math.floor(area[0] * all), py = Math.floor(area[1] * all), w = Math.ceil((area[2] - area[0]) * all), h = Math.ceil((area[3] - area[1]) * all);
         var metres = 40075016.686 * Math.cos(toLat((area[1] + area[3]) / 2)) / all;
         busy = true; button.classList.add('Busy');
-        O.say('Finding the fields...');
         var c = document.createElement('canvas'); c.width = w; c.height = h;
         var g = c.getContext('2d', { willReadFrequently: true }), jobs = [], missing = 0;
         for (var x = Math.floor(px / 256); x * 256 < px + w; x++) { for (var y = Math.floor(py / 256); y * 256 < py + h; y++) {
@@ -202,25 +204,22 @@
         }).then(function (list) {
             busy = false; button.classList.remove('Busy');
             if (mine !== run || !on) { O.hush(); return; }
-            var fresh = list.map(function (f) { return measure({ cut: f.cut, rings: f.rings.map(function (p) { return p.map(function (v, i) { return (v + (i % 2 ? py : px)) / all; }); }) }); });
-            var here = join(fresh);
+            list = list || []; var fresh = list.map(function (f) { return measure({ cut: f.cut, rings: f.rings.map(function (p) { return p.map(function (v, i) { return (v + (i % 2 ? py : px)) / all; }); }) }); });
+            join(fresh);
             scanned.push({ area: area, z: z }); if (scanned.length > 40) { scanned.shift(); }
-            if (here) { O.say(here + (here === 1 ? ' field' : ' fields') + ' highlighted. Tap one to change its color', 4000); }
-            else { O.say('No fields found here', 4000); }
-            draw(); show();
+            if (asked) { var tap = asked; asked = null; O.hush(); pickAt(tap, true); } else if (picked !== drawn) { draw(); show(); }
         }).catch(function (error) {
             console.warn('Open Earth: fields', error);
             busy = false; button.classList.remove('Busy'); failedAt = performance.now();
+            asked = null;
             if (on) { O.say('The fields could not be read - check the internet connection', 5000); }
         });
     };
     // put newly found fields with the ones already there, without doubles
     var join = function (fresh) {
-        var here = 0;
         fresh.forEach(function (f) {
             var same = null;
             var clash = fields.filter(function (o) { var a = shared(f, o), b = shared(o, f); if (a > 0.5 && b > 0.5) { same = same || o; } return a > 0.3 || b > 0.3; });
-            here++;
             // the edge of the photo cut this field off the last time: now there is more of it
             var better = clash.length && clash.every(function (o) { return o.cut && (!f.cut || f.size > o.size * 1.05); });
             if (clash.length && !better) { return; }
@@ -238,7 +237,6 @@
             scanned = scanned.slice(-3);
         }
         save();
-        return here;
     };
     // after moving to new ground the fields there are highlighted as well
     var still = '', stillAt = 0;
@@ -260,7 +258,7 @@
     // =====================================================================
     var show = function () {
         empty.hidden = !!picked; body.hidden = !picked;
-        empty.querySelector('p').textContent = on ? 'Tap a highlighted field to see its properties.' : 'Press the Fields button on the map, then tap a field.';
+        empty.querySelector('p').textContent = on ? 'Tap a field on the map to highlight it.' : 'Press the Fields button on the map, then tap a field.';
         if (!picked) { return; }
         var color = picked.color || PLAIN;
         title.textContent = 'Field ' + picked.id;
@@ -277,21 +275,29 @@
         picked = f; show(); draw();
         if (f && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
     };
+    // highlight the one field under a tap; if that ground was not looked at yet, look first
+    var pickAt = function (at, looked) {
+        var hit = null;
+        fields.forEach(function (f) { if (inside(f, at.x, at.y) && (!hit || f.size < hit.size)) { hit = f; } });
+        if (hit) { asked = null; choose(hit); return; }
+        var seen = scanned.some(function (s) { return at.x > s.area[0] && at.x < s.area[2] && at.y > s.area[1] && at.y < s.area[3]; });
+        choose(null);
+        if (looked || (seen && !busy)) { O.say('No field found there', 2500); return; }
+        asked = at; O.say('Finding the field...');
+        if (!busy) { scan(); }
+    };
     var toggle = function () {
         if (!O) { return; }
         if (!on && O.isGoogle()) { O.say('Fields work on the satellite photo - switch to Scan city in Layers first', 5000); return; }
-        if (!on && !ground()) { O.say('Zoom in closer to highlight the fields', 4000); return; }
+        if (!on && !ground()) { O.say('Zoom in closer to pick a field', 4000); return; }
         on = !on;
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
-        if (on) { failedAt = 0; draw(); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picked = null; O.hush(); draw(); }
+        if (on) { failedAt = 0; O.say('Tap a field to highlight it', 4000); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picked = asked = null; O.hush(); draw(); }
         show();
     };
     button.addEventListener('click', function () { toggle(); this.blur(); });
     document.addEventListener('Open_Earth_Tap', function (e) {
-        if (!on) { return; }
-        var x = toX(e.detail.lon), y = toY(e.detail.lat), hit = null;
-        fields.forEach(function (f) { if (inside(f, x, y) && (!hit || f.size < hit.size)) { hit = f; } });
-        choose(hit);
+        if (on) { pickAt({ x: toX(e.detail.lon), y: toY(e.detail.lat) }, false); }
     });
     COLORS.forEach(function (color) {
         var b = document.createElement('button');
@@ -308,6 +314,6 @@
     hex.addEventListener('blur', show);
 
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
-    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, list: function () { return fields; } };
+    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, picked: function () { return picked; }, list: function () { return fields; } };
     show();
 })();
