@@ -230,6 +230,8 @@ svg.Fill { stroke: none; }
 .Properties_Empty p { margin: 0; }
 .Properties_Body { padding: 14px 12px 18px; }
 .Properties_Name { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--bright); }
+.Properties_Note { margin: -8px 0 12px; color: var(--dim); font-size: 12px; }
+.Properties_Note:empty { display: none; }
 .Property { display: flex; align-items: center; gap: 10px; min-height: 38px; }
 .Property_Name { flex: 1; }
 .Color_Chip { width: 30px; height: 30px; border-radius: 6px; border: 1px solid #ffffff33; }

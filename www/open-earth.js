@@ -611,9 +611,9 @@
             if (!drag || drag.id !== e.pointerId) { return; }
             var still = !drag.moved, button = drag.button;
             // a tap on the ground: fields.js picks the field there (a finger may wobble a little)
-            if (e.type === 'pointerup' && button === 0 && drag.kind === 'pan' && Math.hypot(at.x - drag.sx, at.y - drag.sy) < (e.pointerType === 'mouse' ? 4 : 12) && performance.now() - drag.t < 600) {
+            if (e.type === 'pointerup' && button === 0 && (drag.kind === 'pan' || drag.kind === 'orbit') && Math.hypot(at.x - drag.sx, at.y - drag.sy) < (e.pointerType === 'mouse' ? 4 : 12) && performance.now() - drag.t < 600) {
                 var spot = photoreal ? null : scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
-                if (spot) { spot = C.Cartographic.fromCartesian(spot); document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude } })); }
+                if (spot) { spot = C.Cartographic.fromCartesian(spot); document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey } })); }
             }
             endDrag();
             if (still && button === 2) { // double right-click = zoom away

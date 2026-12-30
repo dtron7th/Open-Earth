@@ -1,18 +1,20 @@
 /* Open Earth - the Fields button and the Properties window.
    Fields button: turns field picking on and quietly finds the individual fields on screen in the satellite photo (fields-worker.js).
-   Tap a field and that one field is highlighted - one at a time, tapping another moves the highlight. Its properties (the first
-   one: Color) are in the Properties window on the right.
+   Tap a field and that one field is highlighted; tapping another moves the highlight. Shift + click adds fields to the selection and
+   takes them out again. Selected fields that lie next to each other merge into one field, and stay merged: a tap on it picks it whole,
+   Shift + click takes one piece out. The properties (the first one: Color) are in the Properties window on the right.
    Colours are kept on this tablet, so a coloured field is still that colour the next time. */
 (function () {
     'use strict';
     var $ = function (s) { return document.querySelector(s); };
-    var button = $('.Open_Earth_Fields_Button'), empty = $('.Properties_Empty'), body = $('.Properties_Body'), title = $('.Properties_Name');
+    var button = $('.Open_Earth_Fields_Button'), empty = $('.Properties_Empty'), body = $('.Properties_Body'), title = $('.Properties_Name'), note = $('.Properties_Note');
     var chip = $('.Color_Chip'), hex = $('.Color_Hex'), swatches = $('.Color_Swatches'), hue = $('.Color_Hue');
     var PLAIN = '#ffd21f', COLORS = ['#ffd21f', '#ff8a1f', '#f0433a', '#ff5fa8', '#a05cff', '#4a7dff', '#1fc8ff', '#16c79a', '#4cc94a', '#b4e61d', '#ffffff', '#8a5a34'];
     var NAME = 'Open_Earth_Fields', MOST = 1200, KEEP = 300;
     var O = null, C = null;                 // the engine's helpers, and Cesium
-    var on = false, busy = false, run = 0, fields = [], picked = null, nextId = 1, scanned = [], layer = null, oldLayers = [], drawTimer = null, failedAt = 0;
-    var asked = null;                       // a tap that is waiting for the fields to be found
+    var on = false, busy = false, run = 0, fields = [], picks = [], nextGroup = 1, nextId = 1, scanned = [], layer = null, oldLayers = [], drawTimer = null, failedAt = 0;
+    var asked = [];                         // taps that are waiting for the fields to be found
+    var NEAR = 38;                          // fields closer than this (metres) are neighbours: a road with its ditches fits between
 
     // ---- places are kept as map numbers from 0 to 1 (web mercator), like the photo tiles ----
     var RAD = Math.PI / 180;
@@ -51,12 +53,12 @@
     // ---- coloured fields are remembered ----
     var save = function () {
         try {
-            var list = fields.filter(function (f) { return f.color; }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, v: 2, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
+            var list = fields.filter(function (f) { return f.color || f.group; }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, v: 2, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
             localStorage.setItem(NAME, JSON.stringify(list));
         } catch (e) { /* storage is full or off */ }
     };
     try {
-        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, cut: !!s.cut || s.v !== 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); });
+        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, group: s.g || 0, cut: !!s.cut || s.v !== 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); nextGroup = Math.max(nextGroup, (s.g || 0) + 1); });
     } catch (e) { fields = []; }
 
     // =====================================================================
@@ -86,15 +88,15 @@
         });
         return Promise.resolve(c);
     };
-    var drawn = null;
+    var drawn = [];
     var clearOld = function () { oldLayers.splice(0).forEach(function (l) { O.scene.imageryLayers.remove(l, true); }); O.scene.requestRender(); };
     var draw = function () {
         clearTimeout(drawTimer); drawTimer = null;
         if (!O) { return; }
         if (layer) { oldLayers.push(layer); layer = null; }
-        if (!on || !picked) { clearOld(); return; }
+        if (!on || !picks.length) { drawn = []; clearOld(); return; }
         var b = [1, 1, 0, 0];
-        var list = [picked].map(function (f) {
+        var list = shapes().map(function (f) {
             b[0] = Math.min(b[0], f.box[0]); b[1] = Math.min(b[1], f.box[1]); b[2] = Math.max(b[2], f.box[2]); b[3] = Math.max(b[3], f.box[3]);
             return { rings: f.rings, box: f.box, color: f.color || PLAIN };
         });
@@ -109,8 +111,8 @@
             clearOld();
         };
         while (oldLayers.length > 1) { O.scene.imageryLayers.remove(oldLayers.shift(), true); }
-        if (oldLayers.length) { if (drawn !== picked) { clearOld(); } else { wait(); } } // another field: the old highlight goes at once
-        drawn = picked;
+        if (oldLayers.length) { if (!picks.some(function (f) { return drawn.indexOf(f) >= 0; })) { clearOld(); } else { wait(); } } // another field: the old highlight goes at once
+        drawn = picks.slice();
     };
     var drawSoon = function () { if (!drawTimer) { drawTimer = setTimeout(draw, 90); } };
 
@@ -137,18 +139,23 @@
         var least = 900 / (40075016.686 * Math.cos(toLat(b[1]))), gx = Math.max(least - b[2] + b[0], (b[2] - b[0]) * 0.3) / 2, gy = Math.max(least - b[3] + b[1], (b[3] - b[1]) * 0.3) / 2;
         return [b[0] - gx, b[1] - gy, b[2] + gx, b[3] + gy];
     };
-    var worker = null, waiting = {};
-    var find = function (job) {
-        return new Promise(function (done, failed) {
-            if (!worker) {
-                worker = new Worker('fields-worker.js');
-                worker.onmessage = function (e) { var w = waiting[e.data.id]; delete waiting[e.data.id]; if (w) { if (e.data.error) { w.failed(new Error(e.data.error)); } else { w.done(e.data.fields); } } };
-                worker.onerror = function () { Object.keys(waiting).forEach(function (k) { waiting[k].failed(new Error('worker')); delete waiting[k]; }); worker = null; };
-            }
-            waiting[job.id] = { done: done, failed: failed };
-            worker.postMessage(job, [job.rgba.buffer, job.mask.buffer]);
-        });
+    // one helper finds fields, another one merges them, so merging never waits for a long search
+    var helper = function () {
+        var worker = null, waiting = {}, count = 0;
+        return function (job, give) {
+            return new Promise(function (done, failed) {
+                if (!worker) {
+                    worker = new Worker('fields-worker.js');
+                    worker.onmessage = function (e) { var w = waiting[e.data.id]; delete waiting[e.data.id]; if (w) { if (e.data.error) { w.failed(new Error(e.data.error)); } else { w.done(e.data.fields); } } };
+                    worker.onerror = function () { Object.keys(waiting).forEach(function (k) { waiting[k].failed(new Error('worker')); delete waiting[k]; }); worker = null; };
+                }
+                job.id = ++count;
+                waiting[job.id] = { done: done, failed: failed };
+                worker.postMessage(job, give || []);
+            });
+        };
     };
+    var find = helper(), merge = helper();
     var ROADS = { motorway: 22, trunk: 18, primary: 14, secondary: 11, tertiary: 10, minor: 8, service: 5, track: 4, rail: 8 };
     var TOWN = { residential: 1, commercial: 1, industrial: 1, retail: 1, school: 1, university: 1, hospital: 1, cemetery: 1, stadium: 1, pitch: 1, military: 0 };
     // what the map knows is not a field: roads, water, buildings, woods and towns
@@ -185,7 +192,7 @@
 
     var scan = function () {
         var area = ground();
-        if (!area) { asked = null; O.say('Zoom in closer to pick a field', 4000); return; }
+        if (!area) { asked = []; O.say('Zoom in closer to pick a field', 4000); return; }
         var mine = ++run, side = Math.max(area[2] - area[0], area[3] - area[1]), z = 17;
         while (z > 13 && side * 256 * Math.pow(2, z) > 1500) { z--; }
         var all = 256 * Math.pow(2, z), px = Math.floor(area[0] * all), py = Math.floor(area[1] * all), w = Math.ceil((area[2] - area[0]) * all), h = Math.ceil((area[3] - area[1]) * all);
@@ -200,23 +207,25 @@
             if (missing > jobs.length / 3) { throw new Error('photo'); }
             var rgba = g.getImageData(0, 0, w, h).data, mask = got[0];
             for (var i = 0; i < mask.length; i++) { if (!rgba[i * 4 + 3]) { mask[i] = 1; } } // a photo that did not load
-            return find({ id: mine, w: w, h: h, rgba: rgba, mask: mask, metres: metres });
+            return find({ w: w, h: h, rgba: rgba, mask: mask, metres: metres }, [rgba.buffer, mask.buffer]);
         }).then(function (list) {
             busy = false; button.classList.remove('Busy');
             if (mine !== run || !on) { O.hush(); return; }
             list = list || []; var fresh = list.map(function (f) { return measure({ cut: f.cut, rings: f.rings.map(function (p) { return p.map(function (v, i) { return (v + (i % 2 ? py : px)) / all; }); }) }); });
-            join(fresh);
+            var changed = join(fresh);
             scanned.push({ area: area, z: z }); if (scanned.length > 40) { scanned.shift(); }
-            if (asked) { var tap = asked; asked = null; O.hush(); pickAt(tap, true); } else if (picked !== drawn) { draw(); show(); }
+            if (changed) { regroup(); }
+            if (asked.length) { O.hush(); asked.splice(0).forEach(function (tap) { pickAt(tap, true); }); }
         }).catch(function (error) {
             console.warn('Open Earth: fields', error);
             busy = false; button.classList.remove('Busy'); failedAt = performance.now();
-            asked = null;
+            asked = [];
             if (on) { O.say('The fields could not be read - check the internet connection', 5000); }
         });
     };
     // put newly found fields with the ones already there, without doubles
-    var join = function (fresh) {
+    var join = function (fresh) { // true when a selected field got a better shape
+        var changed = false;
         fresh.forEach(function (f) {
             var same = null;
             var clash = fields.filter(function (o) { var a = shared(f, o), b = shared(o, f); if (a > 0.5 && b > 0.5) { same = same || o; } return a > 0.3 || b > 0.3; });
@@ -224,19 +233,23 @@
             var better = clash.length && clash.every(function (o) { return o.cut && (!f.cut || f.size > o.size * 1.05); });
             if (clash.length && !better) { return; }
             if (better) {
-                same = clash.filter(function (o) { return o === picked; })[0] || clash.filter(function (o) { return o.color; })[0] || same || clash[0];
-                f.color = same.color; f.id = same.id;
-                if (clash.indexOf(picked) >= 0) { picked = f; }
+                same = clash.filter(function (o) { return picks.indexOf(o) >= 0; })[0] || clash.filter(function (o) { return o.color; })[0] || same || clash[0];
+                f.color = same.color; f.id = same.id; f.group = same.group;
+                if (clash.some(function (o) { return picks.indexOf(o) >= 0; })) {
+                    picks = picks.map(function (o) { return o === same ? f : o; }).filter(function (o) { return clash.indexOf(o) < 0; });
+                    changed = true;
+                }
                 fields = fields.filter(function (o) { return clash.indexOf(o) < 0; });
             } else { f.id = nextId++; }
             fields.push(f);
         });
         if (fields.length > MOST) { // forget the oldest plain ones, and look at their areas again on the way back
             var extra = fields.length - MOST;
-            fields = fields.filter(function (f) { if (extra > 0 && !f.color && f !== picked) { extra--; return false; } return true; });
+            fields = fields.filter(function (f) { if (extra > 0 && !f.color && !f.group && picks.indexOf(f) < 0) { extra--; return false; } return true; });
             scanned = scanned.slice(-3);
         }
         save();
+        return changed;
     };
     // after moving to new ground the fields there are highlighted as well
     var still = '', stillAt = 0;
@@ -254,36 +267,112 @@
     setInterval(follow, 400);
 
     // =====================================================================
+    //  SELECTING SEVERAL, AND MERGING NEIGHBOURS
+    // =====================================================================
+    var metresAt = function (f) { return 40075016.686 * Math.cos(toLat(f.box[1])); };
+    // metres between the edges of two fields; Infinity when they are no neighbours
+    var apart = function (a, b) {
+        var k = metresAt(a), far = NEAR / k, best = Infinity;
+        if (a.box[0] > b.box[2] + far || a.box[2] < b.box[0] - far || a.box[1] > b.box[3] + far || a.box[3] < b.box[1] - far) { return best; }
+        [[a, b], [b, a]].forEach(function (ab) { // the shortest way between two outlines starts at a corner of one of them
+            var p = ab[0].rings[0], q = ab[1].rings[0];
+            for (var i = 0; i < p.length; i += 2) {
+                if (inside(ab[1], p[i], p[i + 1])) { best = 0; return; }
+                for (var j = q.length - 2, n = 0; n < q.length; j = n, n += 2) {
+                    var dx = q[n] - q[j], dy = q[n + 1] - q[j + 1], t = Math.max(0, Math.min(1, ((p[i] - q[j]) * dx + (p[i + 1] - q[j + 1]) * dy) / (dx * dx + dy * dy || 1)));
+                    best = Math.min(best, Math.hypot(q[j] + dx * t - p[i], q[j + 1] + dy * t - p[i + 1]) * k);
+                }
+            }
+        });
+        return best <= NEAR ? best : Infinity;
+    };
+    var sets = [], merged = {}; // the selection as sets of neighbours, and the merged shape of each set
+    var regroup = function () {
+        var left = picks.slice(), gap = new Map();
+        var between = function (a, b) { var m = gap.get(a); if (!m) { gap.set(a, m = new Map()); } if (!m.has(b)) { m.set(b, apart(a, b)); } return m.get(b); };
+        sets = [];
+        while (left.length) {
+            var set = [left.shift()];
+            for (var i = 0; i < set.length; i++) { left = left.filter(function (f) { if (between(set[i], f) === Infinity) { return true; } set.push(f); return false; }); }
+            sets.push(set);
+        }
+        var kept = {};
+        sets.forEach(function (set) {
+            var one = set.length < 2, group = one ? 0 : nextGroup++, color = set[0].color;
+            set.forEach(function (f) {
+                f.group = group;
+                if (!one && f.color !== color) { if (!f.before) { f.before = { color: f.color }; } f.color = color; } // a merged field has one colour: that of the field picked first
+            });
+            if (one) { return; }
+            set.key = set.map(function (f) { return f.id + ':' + f.size; }).sort().join();
+            kept[set.key] = merged[set.key];
+            if (kept[set.key]) { return; }
+            var k = metresAt(set[0]), b = [1, 1, 0, 0];
+            set.forEach(function (f) { b = [Math.min(b[0], f.box[0]), Math.min(b[1], f.box[1]), Math.max(b[2], f.box[2]), Math.max(b[3], f.box[3])]; });
+            var m = Math.max(1.2, Math.max(b[2] - b[0], b[3] - b[1]) * k / 1500), s = k / m, edge = 6, key = set.key;
+            var gaps = set.map(function (f) { return set.map(function (o) { var d = f === o ? Infinity : Math.min(between(f, o), between(o, f)); return d === Infinity ? 0 : Math.min(NEAR + 8, d * 1.8 + 14) / m; }); });
+            merge({ w: Math.ceil((b[2] - b[0]) * s) + 2 * edge, h: Math.ceil((b[3] - b[1]) * s) + 2 * edge, metres: m, merge: { gaps: gaps, parts: set.map(function (f) { return f.rings[0].map(function (v, i) { return (v - b[i % 2]) * s + edge; }); }) } }).then(function (rings) {
+                if (!(key in merged) || !rings.length) { return; } // the selection changed in the meantime
+                merged[key] = measure({ rings: rings.map(function (p) { return p.map(function (v, i) { return (v - edge) / s + b[i % 2]; }); }) });
+                draw();
+            }, function (error) { console.warn('Open Earth: merging fields', error); });
+        });
+        merged = kept;
+        save(); draw(); show();
+    };
+    // what to paint: one shape for each merged set, the fields themselves until it is ready
+    var shapes = function () {
+        var out = [];
+        sets.forEach(function (set) { var m = merged[set.key]; if (set.length > 1 && m) { out.push({ rings: m.rings, box: m.box, color: set[0].color }); } else { out = out.concat(set); } });
+        return out;
+    };
+
+    // =====================================================================
     //  THE BUTTON AND THE PROPERTIES WINDOW
     // =====================================================================
     var show = function () {
-        empty.hidden = !!picked; body.hidden = !picked;
-        empty.querySelector('p').textContent = on ? 'Tap a field on the map to highlight it.' : 'Press the Fields button on the map, then tap a field.';
-        if (!picked) { return; }
-        var color = picked.color || PLAIN;
-        title.textContent = 'Field ' + picked.id;
-        chip.style.background = color;
-        if (document.activeElement !== hex) { hex.value = color.toUpperCase(); }
-        Array.prototype.forEach.call(swatches.children, function (b) { b.classList.toggle('On', b.dataset.color === color); });
+        empty.hidden = !!picks.length; body.hidden = !picks.length;
+        empty.querySelector('p').textContent = on ? 'Tap a field on the map to highlight it. Shift + click selects more fields.' : 'Press the Fields button on the map, then tap a field.';
+        if (!picks.length) { return; }
+        var color = picks[0].color || PLAIN, mixed = picks.some(function (f) { return (f.color || PLAIN) !== color; });
+        title.textContent = picks.length === 1 ? 'Field ' + picks[0].id : sets.length === 1 ? 'Merged field' : picks.length + ' fields selected';
+        note.textContent = picks.length === 1 ? '' : sets.length === 1 ? picks.length + ' fields merged into one' : sets.some(function (s) { return s.length > 1; }) ? 'Neighbors are merged: ' + sets.length + ' separate areas' : '';
+        chip.style.background = mixed ? 'conic-gradient(' + picks.slice(0, 6).map(function (f) { return f.color || PLAIN; }).concat(color).join() + ')' : color;
+        if (document.activeElement !== hex) { hex.value = mixed ? 'Mixed' : color.toUpperCase(); }
+        Array.prototype.forEach.call(swatches.children, function (b) { b.classList.toggle('On', !mixed && b.dataset.color === color); });
     };
     var paint = function (color) {
-        if (!picked) { return; }
-        picked.color = color; show(); drawSoon(); save();
+        if (!picks.length) { return; }
+        picks.forEach(function (f) { f.color = color; delete f.before; });
+        show(); drawSoon(); save();
     };
-    var choose = function (f) {
-        if (f === picked) { return; }
-        picked = f; show(); draw();
+    // a merged field is picked as a whole
+    var whole = function (f) { return f.group ? [f].concat(fields.filter(function (o) { return o !== f && o.group === f.group; })) : [f]; };
+    var choose = function (f) { // just this one
+        var next = f ? whole(f) : [];
+        if (next.length === picks.length && next.every(function (o) { return picks.indexOf(o) >= 0; })) { return; }
+        picks = next; regroup();
         if (f && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
     };
-    // highlight the one field under a tap; if that ground was not looked at yet, look first
+    var addOrRemove = function (f) { // Shift + click
+        if (picks.indexOf(f) >= 0) {
+            picks = picks.filter(function (o) { return o !== f; });
+            f.group = 0;
+            if (f.before) { f.color = f.before.color; delete f.before; } // it gets its own colour back
+        } else { picks = picks.concat(whole(f)); }
+        regroup();
+        if (picks.length && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
+    };
+    // the field under a tap; if that ground was not looked at yet, look first
     var pickAt = function (at, looked) {
         var hit = null;
         fields.forEach(function (f) { if (inside(f, at.x, at.y) && (!hit || f.size < hit.size)) { hit = f; } });
-        if (hit) { asked = null; choose(hit); return; }
+        if (!at.shift) { asked = []; }
+        if (hit) { if (at.shift) { addOrRemove(hit); } else { choose(hit); } return; }
         var seen = scanned.some(function (s) { return at.x > s.area[0] && at.x < s.area[2] && at.y > s.area[1] && at.y < s.area[3]; });
-        choose(null);
+        if (!at.shift) { choose(null); } // a Shift + click beside a field keeps the selection
         if (looked || (seen && !busy)) { O.say('No field found there', 2500); return; }
-        asked = at; O.say('Finding the field...');
+        asked.push(at); O.say('Finding the field...');
         if (!busy) { scan(); }
     };
     var toggle = function () {
@@ -292,12 +381,17 @@
         if (!on && !ground()) { O.say('Zoom in closer to pick a field', 4000); return; }
         on = !on;
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
-        if (on) { failedAt = 0; O.say('Tap a field to highlight it', 4000); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picked = asked = null; O.hush(); draw(); }
+        if (on) { failedAt = 0; O.say('Tap a field to highlight it. Shift + click selects more', 4000); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picks = []; sets = []; asked = []; O.hush(); draw(); }
         show();
     };
     button.addEventListener('click', function () { toggle(); this.blur(); });
+    // Shift on the keyboard together with a finger on the screen counts too
+    var shift = false;
+    window.addEventListener('keydown', function (e) { if (e.key === 'Shift') { shift = true; } }, true);
+    window.addEventListener('keyup', function (e) { if (e.key === 'Shift') { shift = false; } }, true);
+    window.addEventListener('blur', function () { shift = false; });
     document.addEventListener('Open_Earth_Tap', function (e) {
-        if (on) { pickAt({ x: toX(e.detail.lon), y: toY(e.detail.lat) }, false); }
+        if (on) { pickAt({ x: toX(e.detail.lon), y: toY(e.detail.lat), shift: e.detail.shift || shift }, false); }
     });
     COLORS.forEach(function (color) {
         var b = document.createElement('button');
@@ -314,6 +408,6 @@
     hex.addEventListener('blur', show);
 
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
-    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, picked: function () { return picked; }, list: function () { return fields; } };
+    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
     show();
 })();

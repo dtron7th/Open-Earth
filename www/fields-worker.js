@@ -9,6 +9,8 @@ var findFields = function (job) {
     var MIN_AREA = 3000 / (mpp * mpp);          // 0.3 hectare (0.75 acre)
     var EDGE = 3.2, JOIN = 6.5, PAD = Math.max(1, Math.min(9, Math.round(9 / mpp))) + 2; // PAD: free pixels around a field while its shape is cleaned
 
+    if (job.merge) { return mergeFields(job.merge); }
+
     // ---- colours as lightness, red-green, blue-yellow (close to how eyes compare them) ----
     var cube = new Float32Array(1200), lin = new Float32Array(256);
     for (i = 0; i < 256; i++) { c = i / 255; lin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
@@ -239,6 +241,41 @@ var findFields = function (job) {
 
     function ringArea(p) { var s = 0; for (var k = 0, j = p.length - 2; k < p.length; j = k, k += 2) { s += p[j] * p[k + 1] - p[k] * p[j + 1]; } return s / 2; }
 
+    // several fields next to each other become one: the strip between two of them (a road, a hedge, a ditch) is filled in.
+    // parts: [[x, y, ...], ...] in pixels, gaps[a][b]: how wide the strip between two parts may be, in pixels (0 = not neighbours)
+    function mergeFields(job) {
+        var parts = job.parts, sum = new Uint8Array(n), most = 0, x, y, i, k;
+        job.gaps.forEach(function (g) { g.forEach(function (v) { most = Math.max(most, v); }); });
+        var room = Math.ceil(most) + 2, maps = [];
+        parts.forEach(function (p, a) {
+            var bx0 = w, by0 = h, bx1 = 0, by1 = 0;
+            for (k = 0; k < p.length; k += 2) { bx0 = Math.min(bx0, p[k]); bx1 = Math.max(bx1, p[k]); by0 = Math.min(by0, p[k + 1]); by1 = Math.max(by1, p[k + 1]); }
+            bx0 = Math.max(0, Math.floor(bx0) - room); by0 = Math.max(0, Math.floor(by0) - room); bx1 = Math.min(w - 1, Math.ceil(bx1) + room); by1 = Math.min(h - 1, Math.ceil(by1) + room);
+            var W = bx1 - bx0 + 1, H = by1 - by0 + 1, d = new Float32Array(W * H).fill(1e6);
+            for (y = 0; y < H; y++) { // the inside, line by line
+                var cross = [], Y = y + by0 + 0.5;
+                for (var j = p.length - 2, q = 0; q < p.length; j = q, q += 2) { if ((p[q + 1] > Y) !== (p[j + 1] > Y)) { cross.push((p[j] - p[q]) * (Y - p[q + 1]) / (p[j + 1] - p[q + 1]) + p[q]); } }
+                cross.sort(function (a, b) { return a - b; });
+                for (q = 0; q + 1 < cross.length; q += 2) { for (x = Math.max(0, Math.ceil(cross[q] - 0.5 - bx0)); x < W && x + bx0 + 0.5 <= cross[q + 1]; x++) { d[y * W + x] = 0; } }
+            }
+            // how far every pixel is from this part
+            var D = Math.SQRT2;
+            for (y = 0; y < H; y++) { for (x = 0, i = y * W; x < W; x++, i++) { var v = d[i]; if (!v) { continue; } if (x) { v = Math.min(v, d[i - 1] + 1); } if (y) { v = Math.min(v, d[i - W] + 1); if (x) { v = Math.min(v, d[i - W - 1] + D); } if (x < W - 1) { v = Math.min(v, d[i - W + 1] + D); } } d[i] = v; } }
+            for (y = H - 1; y >= 0; y--) { for (x = W - 1, i = y * W + x; x >= 0; x--, i--) { v = d[i]; if (!v) { continue; } if (x < W - 1) { v = Math.min(v, d[i + 1] + 1); } if (y < H - 1) { v = Math.min(v, d[i + W] + 1); if (x) { v = Math.min(v, d[i + W - 1] + D); } if (x < W - 1) { v = Math.min(v, d[i + W + 1] + D); } } d[i] = v; } }
+            maps.push({ d: d, x: bx0, y: by0, W: W, H: H });
+            for (y = 0; y < H; y++) { for (x = 0, i = y * W; x < W; x++, i++) { if (!d[i]) { sum[(y + by0) * w + x + bx0] = 1; } } }
+        });
+        for (var a = 0; a < maps.length; a++) {
+            for (var b = a + 1; b < maps.length; b++) {
+                var g = job.gaps[a][b], A = maps[a], B = maps[b]; if (!g) { continue; }
+                for (y = Math.max(A.y, B.y); y < Math.min(A.y + A.H, B.y + B.H); y++) { for (x = Math.max(A.x, B.x); x < Math.min(A.x + A.W, B.x + B.W); x++) {
+                    if (A.d[(y - A.y) * A.W + x - A.x] + B.d[(y - B.y) * B.W + x - B.x] <= g) { sum[y * w + x] = 1; }
+                } }
+            }
+        }
+        return outline(sum, w, h, MIN_AREA * 2).map(straight);
+    }
+
     // shave off whiskers (shrink, keep the pieces that are big enough, grow back) and close small dents
     function shape(m, W, H, r, least) {
         var dent = PAD - 2;
@@ -282,7 +319,7 @@ var findFields = function (job) {
     }
 
     // walk along the pixel edges around the outside of the shape
-    function outline(m, W, H) {
+    function outline(m, W, H, hole) { // hole: also give the holes bigger than this
         var from = new Map(), add = function (a, b) { var l = from.get(a); if (l) { l.push(b); } else { from.set(a, [b]); } }, V = W + 1;
         for (var y = 1; y < H - 1; y++) {
             for (var x = 1; x < W - 1; x++) {
@@ -305,7 +342,7 @@ var findFields = function (job) {
             rings.push(ring);
         }
         return rings.map(function (g) { return { g: g, a: ringArea(g) }; }).sort(function (a, b) { return Math.abs(b.a) - Math.abs(a.a); })
-            .slice(0, 1)
+            .filter(function (q, k) { return k === 0 || (hole && Math.abs(q.a) > hole); })
             .map(function (q) { return q.g; }).filter(function (g) { return g.length >= 6; });
     }
     // straight sides: find the corners, lay the best line along each side, and let the lines meet
