@@ -29,7 +29,7 @@
             <div class="Command_List" hidden></div>
         </div>
         <div class="Bar_Title_Right">
-            <button class="Icon_Button" data-toggle="agent" title="Show or hide the AI panel" aria-label="AI panel">
+            <button class="Icon_Button" data-toggle="agent" title="Show or hide Properties and AI" aria-label="Properties and AI panel">
                 <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
             </button>
         </div>
@@ -173,6 +173,9 @@
         <div class="Open_Earth_Tab Open_Earth_Tab_World Open_Earth_Tab_Active" aria-label="World">
             <div class="Open_Earth_Globe" aria-label="Open_Earth_Globe"></div>
             <div class="Open_Earth_Controls" aria-label="Open_Earth_Controls">
+                <button class="Open_Earth_Control Open_Earth_Fields_Button" aria-label="Highlight fields" title="Highlight fields" aria-pressed="false">
+                    <svg viewBox="0 0 24 24"><path d="M3 6l7-2 11 3v11l-8 2-10-3z"/><path d="M10 4l2 8 1 8"/><path d="M3 12l9 0 9-1"/></svg>
+                </button>
                 <button class="Open_Earth_Control Open_Earth_Locate_Button" aria-label="My location" title="My location">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
                 </button>
@@ -201,14 +204,28 @@
         </div>
     </main>
 
-    <!-- ================= AI PANEL (placeholder for the AI building builder) ================= -->
+    <!-- ================= RIGHT PANEL: Properties (fields.js) on top, the AI building builder (placeholder) below ================= -->
     <aside class="Agent" hidden>
         <div class="Agent_Head">
-            <span class="Agent_Tab">AI Builder</span>
-            <button class="Icon_Button" data-toggle="agent" title="Close" aria-label="Close AI panel">
+            <span class="Agent_Tab">Properties</span>
+            <button class="Icon_Button" data-toggle="agent" title="Close" aria-label="Close panel">
                 <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
             </button>
         </div>
+        <section class="Properties" aria-label="Properties">
+            <div class="Properties_Empty"><p></p></div>
+            <div class="Properties_Body" hidden>
+                <h2 class="Properties_Name"></h2>
+                <div class="Property">
+                    <span class="Property_Name">Color</span>
+                    <span class="Color_Chip"></span>
+                    <input class="Color_Hex" type="text" maxlength="7" aria-label="Color code" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="Color_Swatches"></div>
+                <input class="Color_Hue" type="range" min="0" max="359" value="48" aria-label="Any color">
+            </div>
+        </section>
+        <div class="Agent_Head Agent_Head_Second"><span class="Agent_Tab">AI Builder</span></div>
         <div class="Agent_Body">
             <div class="Agent_Empty">
                 <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
@@ -258,6 +275,7 @@
 <script src="capacitor.js"></script>
 <script src="crash.js"></script>
 <script src="geoid.js"></script>
+<script src="fields.js"></script>
 <script src="app.js"></script>
 <script src="updater.js"></script>
 <script src="open-earth.js"></script>

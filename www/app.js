@@ -44,6 +44,7 @@
         store.set('agent', !agent.hidden);
         $('.Bar_Title [data-toggle="agent"]').classList.toggle('On', !agent.hidden);
     };
+    window.Open_Earth_Shell = { showRight: function () { if (agent.hidden) { toggleAgent(true); } } }; // fields.js opens Properties when a field is picked
     var showPage = function (name) {
         $$('.Activity_Button[data-page]').forEach(function (b) { b.classList.toggle('On', b.dataset.page === name); });
         $('.Open_Earth_Tab_World').classList.toggle('Open_Earth_Tab_Active', name === 'World');
@@ -235,6 +236,7 @@
             { name: 'North up', hint: 'N', run: function () { e.north(); } },
             { name: 'Switch 2D / 3D', hint: 'O', run: function () { e.flat3d(); } },
             { name: 'Look straight down (2D)', hint: 'U', run: function () { e.down(); } },
+            { name: (window.Open_Earth_Fields.isOn() ? 'Hide' : 'Highlight') + ' fields', run: function () { window.Open_Earth_Fields.toggle(); } },
             { name: 'My location', hint: 'Ctrl I', run: function () { e.locate(); } },
             { name: 'Save this view', run: saveView },
             { name: (layers.buildings ? 'Hide' : 'Show') + ' 3D buildings', run: function () { setLayer('buildings', !layers.buildings); } },
@@ -249,7 +251,7 @@
             { name: 'Increase UI scale (' + uiScale() + '%)', hint: 'Ctrl +', run: function () { setScale(uiScale() + 10); } },
             { name: 'Decrease UI scale (' + uiScale() + '%)', hint: 'Ctrl -', run: function () { setScale(uiScale() - 10); } },
             { name: 'Reset UI scale to 100%', hint: 'Ctrl 0', run: function () { setScale(100); } },
-            { name: (agent.hidden ? 'Show' : 'Hide') + ' AI panel', run: function () { toggleAgent(); } }
+            { name: (agent.hidden ? 'Show' : 'Hide') + ' Properties and AI panel', run: function () { toggleAgent(); } }
         ];
         if (e && e.hasGoogle()) { list.unshift({ name: e.isGoogle() ? 'Show scan city' : 'Show Google 3D', run: function () { e.google(!e.isGoogle()); } }); }
         return list;

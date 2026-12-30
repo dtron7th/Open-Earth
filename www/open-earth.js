@@ -257,6 +257,15 @@
         });
     });
 
+    // roads, water, woods and towns, for the Fields button (fields.js)
+    var mapTile = remember(24, function (z, x, y) {
+        return loadOsm(0, 0, 0).then(function () { return osmTemplate; }).then(function (t) { return fetch(fill(t, z, x, y)); }).then(function (r) {
+            if (r.status === 404 || r.status === 204) { return {}; }
+            if (!r.ok) { throw new Error('no map'); }
+            return r.arrayBuffer().then(function (a) { return readVectorTile(a, ['transportation', 'water', 'waterway', 'building', 'landcover', 'landuse']); });
+        });
+    });
+
     // ---- buildings: Overture Maps (OpenStreetMap + Microsoft + Google + Esri footprints), newest release first ----
     var overture = null;
     var openOverture = function () {
@@ -509,7 +518,7 @@
     var startDrag = function (e, at) {
         // left = move. Shift or wheel button = turn and tilt. Ctrl = look around. Right = zoom (up / down) or turn (left / right)
         var kind = e.button === 1 || (e.button === 0 && e.shiftKey) ? 'orbit' : e.button === 2 ? 'right' : e.ctrlKey || e.metaKey ? 'look' : 'pan';
-        drag = { kind: kind, id: e.pointerId, button: e.button, x: at.x, y: at.y, sx: at.x, sy: at.y, moved: false, trail: [] };
+        drag = { kind: kind, id: e.pointerId, button: e.button, x: at.x, y: at.y, sx: at.x, sy: at.y, moved: false, trail: [], t: performance.now() };
         if (kind === 'pan') {
             drag.T = pick(at.x, at.y);
             drag.d = drag.T ? C.Cartesian3.distance(drag.T, camera.positionWC) : Math.max(50, pose.h);
@@ -601,6 +610,11 @@
             }
             if (!drag || drag.id !== e.pointerId) { return; }
             var still = !drag.moved, button = drag.button;
+            // a tap on the ground: fields.js picks the field there (a finger may wobble a little)
+            if (e.type === 'pointerup' && button === 0 && drag.kind === 'pan' && Math.hypot(at.x - drag.sx, at.y - drag.sy) < (e.pointerType === 'mouse' ? 4 : 12) && performance.now() - drag.t < 600) {
+                var spot = photoreal ? null : scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
+                if (spot) { spot = C.Cartographic.fromCartesian(spot); document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude } })); }
+            }
             endDrag();
             if (still && button === 2) { // double right-click = zoom away
                 var now = performance.now();
@@ -2095,7 +2109,11 @@
         first.then(startOsm);
         savedTiles().forEach(function (t) { ownTiles.push(t); loadOwn(t).catch(function () { }); });
         first.then(function () { scene.requestRender(); viewChanged(); whenReady.splice(0).forEach(function (fn) { fn(); }); });
-        window.Sozin_Open_Earth = { scene: scene, pose: pose, apply: apply, flyTo: flyTo, cells: cells, tiles: tiles, groves: groves };
+        window.Sozin_Open_Earth = { scene: scene, pose: pose, apply: apply, flyTo: flyTo, cells: cells, tiles: tiles, groves: groves,
+            tools: { // for fields.js
+                scene: scene, box: box, pose: pose, photoTile: photoTile, mapTile: mapTile, say: showMessage, hush: hideMessage,
+                above: function () { return pose.h - (surfaceHeight(pose.lon, pose.lat) || 0); }, isGoogle: function () { return !!photoreal; }
+            } };
         document.dispatchEvent(new CustomEvent('Open_Earth_Ready'));
     };
     var ensureEarth = function (then) {
