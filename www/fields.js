@@ -3,14 +3,16 @@
    Tap a field and that one field is highlighted; tapping another moves the highlight. Shift + click adds fields to the selection and
    takes them out again. Selected fields that lie next to each other merge into one field, and stay merged: a tap on it picks it whole,
    Shift + click takes one piece out. The properties (the first one: Color) are in the Properties window on the right.
+   Every selected area gets its own pin with a name (a random ID-12345678 until it is renamed in Properties). Areas that are coloured,
+   merged or named are kept, and their pins stay on the map while the Fields button is on; a click on a pin picks its area.
    Colours are kept on this tablet, so a coloured field is still that colour the next time. */
 (function () {
     'use strict';
     var $ = function (s) { return document.querySelector(s); };
-    var button = $('.Open_Earth_Fields_Button'), empty = $('.Properties_Empty'), body = $('.Properties_Body'), title = $('.Properties_Name'), note = $('.Properties_Note');
+    var button = $('.Open_Earth_Fields_Button'), empty = $('.Properties_Empty'), body = $('.Properties_Body'), title = $('.Properties_Name'), note = $('.Properties_Note'), rows = $('.Pin_Rows'), pinLabel = $('.Pin_Label');
     var chip = $('.Color_Chip'), hex = $('.Color_Hex'), swatches = $('.Color_Swatches'), hue = $('.Color_Hue');
     var PLAIN = '#ffd21f', COLORS = ['#ffd21f', '#ff8a1f', '#f0433a', '#ff5fa8', '#a05cff', '#4a7dff', '#1fc8ff', '#16c79a', '#4cc94a', '#b4e61d', '#ffffff', '#8a5a34'];
-    var NAME = 'Open_Earth_Fields', MOST = 1200, KEEP = 300;
+    var NAME = 'Open_Earth_Fields', MOST = 2000, KEEP = 1000;
     var O = null, C = null;                 // the engine's helpers, and Cesium
     var on = false, busy = false, run = 0, fields = [], picks = [], nextGroup = 1, nextId = 1, scanned = [], layer = null, oldLayers = [], drawTimer = null, failedAt = 0;
     var asked = [];                         // taps that are waiting for the fields to be found
@@ -50,15 +52,47 @@
         return all ? both / all : 0;
     };
 
-    // ---- coloured fields are remembered ----
+    // ---- pins: one for each area; the fields of a merged area share the same pin ----
+    var pinIds = {};
+    var newPin = function () {
+        var id; do { id = String(10000000 + Math.floor(Math.random() * 90000000)); } while (pinIds[id]);
+        return pinIds[id] = { id: id, name: '', x: 0, y: 0 };
+    };
+    var pinName = function (pin) { return pin.name || 'ID-' + pin.id; };
+    // the best place for a pin: the point inside the area that is farthest from its edges
+    var middleOf = function (f) {
+        var b = f.box, best = -1, at = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+        for (var i = 1; i < 20; i++) { for (var j = 1; j < 20; j++) {
+            var x = b[0] + (b[2] - b[0]) * i / 20, y = b[1] + (b[3] - b[1]) * j / 20, near = Infinity;
+            if (!inside(f, x, y)) { continue; }
+            f.rings.forEach(function (p) { for (var m = p.length - 2, n = 0; n < p.length; m = n, n += 2) {
+                var dx = p[n] - p[m], dy = p[n + 1] - p[m + 1], t = Math.max(0, Math.min(1, ((x - p[m]) * dx + (y - p[m + 1]) * dy) / (dx * dx + dy * dy || 1e-30)));
+                near = Math.min(near, Math.hypot(p[m] + dx * t - x, p[m + 1] + dy * t - y));
+            } });
+            if (near > best) { best = near; at = [x, y]; }
+        } }
+        return at;
+    };
+    var putPin = function (pin, shape) { var at = middleOf(shape); pin.x = at[0]; pin.y = at[1]; };
+
+    // ---- coloured, merged and named fields are remembered ----
+    var isKept = function (f) { return !!(f.color || f.group || (f.pin && f.pin.name)); };
     var save = function () {
         try {
-            var list = fields.filter(function (f) { return f.color || f.group; }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, v: 2, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
+            var list = fields.filter(function (f) { return isKept(f); }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, p: f.pin ? [f.pin.id, f.pin.name, f.pin.x, f.pin.y] : 0, v: 2, cut: f.cut ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
             localStorage.setItem(NAME, JSON.stringify(list));
         } catch (e) { /* storage is full or off */ }
     };
     try {
-        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, group: s.g || 0, cut: !!s.cut || s.v !== 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); nextGroup = Math.max(nextGroup, (s.g || 0) + 1); });
+        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, group: s.g || 0, cut: !!s.cut || s.v !== 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); nextGroup = Math.max(nextGroup, (s.g || 0) + 1);
+            if (s.p) { fields[fields.length - 1].pin = pinIds[s.p[0]] = pinIds[s.p[0]] || { id: String(s.p[0]), name: String(s.p[1] || ''), x: +s.p[2], y: +s.p[3] }; }
+        });
+        fields.forEach(function (f) { // areas from before there were pins
+            if (f.pin) { return; }
+            var area = f.group ? fields.filter(function (o) { return o.group === f.group; }) : [f], pin = newPin();
+            putPin(pin, area.reduce(function (a, b) { return b.size > a.size ? b : a; }));
+            area.forEach(function (o) { o.pin = pin; });
+        });
     } catch (e) { fields = []; }
 
     // =====================================================================
@@ -234,7 +268,7 @@
             if (clash.length && !better) { return; }
             if (better) {
                 same = clash.filter(function (o) { return picks.indexOf(o) >= 0; })[0] || clash.filter(function (o) { return o.color; })[0] || same || clash[0];
-                f.color = same.color; f.id = same.id; f.group = same.group;
+                f.color = same.color; f.id = same.id; f.group = same.group; f.pin = same.pin; f.before = same.before;
                 if (clash.some(function (o) { return picks.indexOf(o) >= 0; })) {
                     picks = picks.map(function (o) { return o === same ? f : o; }).filter(function (o) { return clash.indexOf(o) < 0; });
                     changed = true;
@@ -245,7 +279,7 @@
         });
         if (fields.length > MOST) { // forget the oldest plain ones, and look at their areas again on the way back
             var extra = fields.length - MOST;
-            fields = fields.filter(function (f) { if (extra > 0 && !f.color && !f.group && picks.indexOf(f) < 0) { extra--; return false; } return true; });
+            fields = fields.filter(function (f) { if (extra > 0 && !isKept(f) && picks.indexOf(f) < 0) { extra--; return false; } return true; });
             scanned = scanned.slice(-3);
         }
         save();
@@ -296,17 +330,23 @@
             for (var i = 0; i < set.length; i++) { left = left.filter(function (f) { if (between(set[i], f) === Infinity) { return true; } set.push(f); return false; }); }
             sets.push(set);
         }
-        var kept = {};
+        var kept = {}, used = {};
         sets.forEach(function (set) {
             var one = set.length < 2, group = one ? 0 : nextGroup++, color = set[0].color;
+            // a merged area has one colour and one pin: those of the field picked first (a pin that has a name goes before one without)
+            var pins = set.map(function (f) { return f.pin; }).filter(function (p) { return p && !used[p.id]; });
+            var pin = set.pin = pins.filter(function (p) { return p.name; })[0] || pins[0] || newPin();
+            used[pin.id] = 1;
             set.forEach(function (f) {
                 f.group = group;
-                if (!one && f.color !== color) { if (!f.before) { f.before = { color: f.color }; } f.color = color; } // a merged field has one colour: that of the field picked first
+                if (one) { delete f.before; } else if (!f.before) { f.before = { color: f.color, pin: f.pin }; } // for when it is taken out again
+                f.color = color; f.pin = pin;
             });
-            if (one) { return; }
+            if (one) { putPin(pin, set[0]); return; }
             set.key = set.map(function (f) { return f.id + ':' + f.size; }).sort().join();
             kept[set.key] = merged[set.key];
-            if (kept[set.key]) { return; }
+            if (kept[set.key]) { putPin(pin, kept[set.key]); return; }
+            putPin(pin, set.reduce(function (a, b) { return b.size > a.size ? b : a; })); // until the merged shape is ready
             var k = metresAt(set[0]), b = [1, 1, 0, 0];
             set.forEach(function (f) { b = [Math.min(b[0], f.box[0]), Math.min(b[1], f.box[1]), Math.max(b[2], f.box[2]), Math.max(b[3], f.box[3])]; });
             var m = Math.max(1.2, Math.max(b[2] - b[0], b[3] - b[1]) * k / 1500), s = k / m, edge = 6, key = set.key;
@@ -314,11 +354,11 @@
             merge({ w: Math.ceil((b[2] - b[0]) * s) + 2 * edge, h: Math.ceil((b[3] - b[1]) * s) + 2 * edge, metres: m, merge: { gaps: gaps, parts: set.map(function (f) { return f.rings[0].map(function (v, i) { return (v - b[i % 2]) * s + edge; }); }) } }).then(function (rings) {
                 if (!(key in merged) || !rings.length) { return; } // the selection changed in the meantime
                 merged[key] = measure({ rings: rings.map(function (p) { return p.map(function (v, i) { return (v - edge) / s + b[i % 2]; }); }) });
-                draw();
+                putPin(pin, merged[key]); save(); draw(); pinsOnMap();
             }, function (error) { console.warn('Open Earth: merging fields', error); });
         });
         merged = kept;
-        save(); draw(); show();
+        save(); draw(); show(); pinsOnMap();
     };
     // what to paint: one shape for each merged set, the fields themselves until it is ready
     var shapes = function () {
@@ -338,13 +378,84 @@
         title.textContent = picks.length === 1 ? 'Field ' + picks[0].id : sets.length === 1 ? 'Merged field' : picks.length + ' fields selected';
         note.textContent = picks.length === 1 ? '' : sets.length === 1 ? picks.length + ' fields merged into one' : sets.some(function (s) { return s.length > 1; }) ? 'Neighbors are merged: ' + sets.length + ' separate areas' : '';
         chip.style.background = mixed ? 'conic-gradient(' + picks.slice(0, 6).map(function (f) { return f.color || PLAIN; }).concat(color).join() + ')' : color;
+        pinRows();
         if (document.activeElement !== hex) { hex.value = mixed ? 'Mixed' : color.toUpperCase(); }
         Array.prototype.forEach.call(swatches.children, function (b) { b.classList.toggle('On', !mixed && b.dataset.color === color); });
     };
+    // ---- the names of the pins, one line for each selected area ----
+    var pinSvg = '<svg viewBox="0 0 24 30"><path d="M12 1C6 1 1.5 5.5 1.5 11.3 1.5 18.5 12 29 12 29s10.5-10.5 10.5-17.7C22.5 5.5 18 1 12 1z"/><circle cx="12" cy="11.3" r="4"/></svg>';
+    var pinRows = function () {
+        if (rows.contains(document.activeElement)) { return; } // do not pull the box away while a name is typed
+        rows.innerHTML = '';
+        sets.forEach(function (set) {
+            var pin = set.pin, row = document.createElement('div'), b = document.createElement('button'), input = document.createElement('input');
+            row.className = 'Pin_Row';
+            b.className = 'Pin_Pick'; b.innerHTML = pinSvg; b.style.color = set[0].color || PLAIN; b.title = 'Pick only this area'; b.setAttribute('aria-label', 'Pick only this area');
+            b.addEventListener('click', function () { choose(set[0]); });
+            input.className = 'Pin_Name'; input.type = 'text'; input.maxLength = 60; input.value = pinName(pin); input.placeholder = 'ID-' + pin.id; input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('aria-label', 'Pin name');
+            input.addEventListener('focus', function () { input.select(); });
+            input.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { input.blur(); } });
+            input.addEventListener('input', function () { var t = input.value.trim(); pin.name = t === 'ID-' + pin.id ? '' : t; pin.forAll = set.length > 1; pinsOnMap(); });
+            input.addEventListener('blur', function () { input.value = pinName(pin); save(); }); // an empty box goes back to the ID
+            row.appendChild(b); row.appendChild(input); rows.appendChild(row);
+        });
+        pinLabel.textContent = sets.length > 1 ? 'Pins' : 'Pin';
+    };
+
+    // ---- the pins on the map: page elements that follow the ground, so their names stay sharp ----
+    var layerBox = $('.Open_Earth_Pins'), pinEls = {}, spot = null;
+    var pinsOnMap = function () {
+        var want = {};
+        if (on) {
+            sets.forEach(function (set) { want[set.pin.id] = { pin: set.pin, field: set[0], color: set[0].color || PLAIN, picked: true }; });
+            fields.forEach(function (f) { if (f.pin && !want[f.pin.id] && isKept(f)) { want[f.pin.id] = { pin: f.pin, field: f, color: f.color || PLAIN, picked: false }; } });
+        }
+        Object.keys(pinEls).forEach(function (id) { if (!want[id]) { pinEls[id].el.remove(); delete pinEls[id]; } });
+        Object.keys(want).forEach(function (id) {
+            var w = want[id], p = pinEls[id];
+            if (!p) {
+                p = pinEls[id] = { el: document.createElement('button'), heightAt: 0, height: 0 };
+                p.el.className = 'Map_Pin'; p.el.innerHTML = '<span></span>' + pinSvg; p.el.style.display = 'none';
+                p.el.addEventListener('click', function (e) { this.blur(); if (e.shiftKey || shift) { togglePin(p.field); } else { choose(p.field); } });
+                p.el.addEventListener('wheel', function (e) { e.preventDefault(); O.box.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
+                layerBox.appendChild(p.el);
+            }
+            p.pin = w.pin; p.field = w.field;
+            p.el.firstChild.textContent = pinName(w.pin);
+            p.el.style.color = w.color;
+            p.el.classList.toggle('On', w.picked);
+            if (p.x !== w.pin.x || p.y !== w.pin.y) { p.x = w.pin.x; p.y = w.pin.y; p.heightAt = 0; }
+        });
+        if (O) { O.scene.requestRender(); }
+    };
+    var togglePin = function (f) { // Shift + click on a pin: the whole area in or out
+        var area = whole(f);
+        picks = picks.indexOf(f) >= 0 ? picks.filter(function (o) { return area.indexOf(o) < 0; }) : picks.concat(area);
+        regroup();
+        if (picks.length && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
+    };
+    var movePins = function () { // after every picture of the Earth
+        var ids = Object.keys(pinEls); if (!ids.length) { return; }
+        var now = performance.now(), hide = O.isGoogle() || O.above() > 60000, k = layerBox.clientWidth / O.box.clientWidth, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
+        ids.forEach(function (id) {
+            var p = pinEls[id], at = null;
+            if (!hide) {
+                if (!p.heightAt || now - p.heightAt > 1000) { // the ground gets finer while it loads
+                    var g = new C.Cartographic((p.x - 0.5) * 2 * Math.PI, toLat(p.y)), h = O.scene.globe.getHeight(g);
+                    if (h !== undefined) { p.height = h; }
+                    p.heightAt = now; p.world = C.Cartesian3.fromRadians(g.longitude, g.latitude, p.height);
+                }
+                if (seen.isPointVisible(p.world)) { at = spot = C.SceneTransforms.worldToWindowCoordinates(O.scene, p.world, spot || undefined); }
+            }
+            if (!at || at.x < -100 || at.y < -20 || at.x > O.box.clientWidth + 100 || at.y > O.box.clientHeight + 80) { p.el.style.display = 'none'; return; }
+            p.el.style.display = '';
+            p.el.style.transform = 'translate(' + (at.x * k).toFixed(1) + 'px,' + (at.y * k).toFixed(1) + 'px) translate(-50%,-100%)';
+        });
+    };
     var paint = function (color) {
         if (!picks.length) { return; }
-        picks.forEach(function (f) { f.color = color; delete f.before; });
-        show(); drawSoon(); save();
+        picks.forEach(function (f) { f.color = color; if (f.before) { f.before.color = color; } });
+        show(); drawSoon(); save(); pinsOnMap();
     };
     // a merged field is picked as a whole
     var whole = function (f) { return f.group ? [f].concat(fields.filter(function (o) { return o !== f && o.group === f.group; })) : [f]; };
@@ -357,8 +468,12 @@
     var addOrRemove = function (f) { // Shift + click
         if (picks.indexOf(f) >= 0) {
             picks = picks.filter(function (o) { return o !== f; });
-            f.group = 0;
-            if (f.before) { f.color = f.before.color; delete f.before; } // it gets its own colour back
+            var old = f.before || {}, shared = f.group ? f.pin : null;
+            if (f.before) { f.color = f.before.color; } // it gets its own colour and pin back
+            f.group = 0; delete f.before;
+            if (shared && shared.name && !shared.forAll && old.pin === shared) { // it brought its name along: the name leaves with it
+                picks.forEach(function (o) { if (o.pin === shared) { o.pin = o.before && o.before.pin !== shared ? o.before.pin : null; } });
+            } else if (shared) { f.pin = old.pin && old.pin.id !== shared.id ? old.pin : newPin(); putPin(f.pin, f); }
         } else { picks = picks.concat(whole(f)); }
         regroup();
         if (picks.length && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
@@ -382,7 +497,7 @@
         on = !on;
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
         if (on) { failedAt = 0; O.say('Tap a field to highlight it. Shift + click selects more', 4000); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picks = []; sets = []; asked = []; O.hush(); draw(); }
-        show();
+        show(); pinsOnMap();
     };
     button.addEventListener('click', function () { toggle(); this.blur(); });
     // Shift on the keyboard together with a finger on the screen counts too
@@ -407,7 +522,7 @@
     hex.addEventListener('input', function () { var m = hex.value.trim().match(/^#?([0-9a-f]{6})$/i); if (m) { paint('#' + m[1].toLowerCase()); } });
     hex.addEventListener('blur', show);
 
-    document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
+    document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; O.scene.postRender.addEventListener(movePins); });
     window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
     show();
 })();

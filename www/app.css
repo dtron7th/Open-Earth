@@ -224,7 +224,7 @@ svg.Fill { stroke: none; }
 /* ---------- Properties window: the top half of the right panel ---------- */
 .Agent_Head { flex: none; }
 .Agent_Head_Second { border-top: 1px solid var(--line); }
-.Properties { flex: 1 1 0; min-height: 210px; overflow-y: auto; }
+.Properties { flex: 1.4 1 0; min-height: 210px; overflow-y: auto; }
 .Agent .Agent_Body { flex: 1 1 0; min-height: 0; }
 .Properties_Empty { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; color: var(--dim); line-height: 1.5; }
 .Properties_Empty p { margin: 0; }
@@ -242,6 +242,23 @@ svg.Fill { stroke: none; }
 .Color_Swatch.On { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--bright); }
 .Color_Hue { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 18px; margin: 0; border-radius: 9px; outline-offset: 3px; background: linear-gradient(to right, #ff3b3b, #ffff3b, #3bff3b, #3bffff, #3b3bff, #ff3bff, #ff3b3b); }
 .Color_Hue::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; border: 3px solid #fff; border-radius: 50%; background: #1f1f1f; box-shadow: 0 1px 5px #000a; }
+
+/* pins: the names in Properties, and the pins on the map (fields.js) */
+.Pin_Rows { display: flex; flex-direction: column; gap: 8px; }
+.Pin_Row { display: flex; align-items: center; gap: 8px; }
+.Pin_Pick { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: none; border-radius: 6px; background: none; }
+.Pin_Pick:hover { background: var(--hover); }
+.Pin_Pick svg { width: 20px; height: 25px; }
+.Pin_Pick svg, .Map_Pin svg { fill: currentColor; stroke: #111; stroke-width: 1.5; }
+.Pin_Pick circle, .Map_Pin circle { fill: #111; stroke: none; }
+.Pin_Name { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--bright); outline: none; user-select: text; -webkit-user-select: text; }
+.Pin_Name:focus { border-color: var(--accent); }
+.Open_Earth_Pins { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.Map_Pin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: none; background: none; pointer-events: auto; will-change: transform; }
+.Map_Pin span { max-width: 180px; padding: 2px 8px; border-radius: 10px; background: #1f1f1fd9; color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.Map_Pin svg { width: 26px; height: 33px; filter: drop-shadow(0 2px 3px #0009); }
+.Map_Pin.On { z-index: 1; }
+.Map_Pin.On span { background: #fff; color: #111; }
 
 /* ---------- status bar ---------- */
 .Bar_Status {
