@@ -121,6 +121,7 @@
                 <span class="Help_Key">Wheel</span><span>Zoom to the cursor</span>
                 <span class="Help_Key">Shift + drag or wheel button drag</span><span>Turn and tilt</span>
                 <span class="Help_Key">Shift + click</span><span>Fields: select more, or deselect. Neighbors merge</span>
+                <span class="Help_Key">Right-click</span><span>Fields: menu of the highlighted area (Delete area)</span>
                 <span class="Help_Key">Ctrl + drag</span><span>Look around</span>
                 <span class="Help_Key">Right drag</span><span>Down / up: zoom, left / right: turn</span>
                 <span class="Help_Key">Double-click left / right</span><span>Zoom in / out</span>
@@ -174,6 +175,9 @@
         <div class="Open_Earth_Tab Open_Earth_Tab_World Open_Earth_Tab_Active" aria-label="World">
             <div class="Open_Earth_Globe" aria-label="Open_Earth_Globe"></div>
             <div class="Open_Earth_Pins" aria-label="Pins"></div>
+            <div class="Area_Menu" role="menu" aria-label="Area" hidden>
+                <button class="Area_Delete" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>Delete area</button>
+            </div>
             <div class="Open_Earth_Controls" aria-label="Open_Earth_Controls">
                 <button class="Open_Earth_Control Open_Earth_Fields_Button" aria-label="Pick a field" title="Pick a field" aria-pressed="false">
                     <svg viewBox="0 0 24 24"><path d="M3 6l7-2 11 3v11l-8 2-10-3z"/><path d="M10 4l2 8 1 8"/><path d="M3 12l9 0 9-1"/></svg>

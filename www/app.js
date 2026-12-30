@@ -331,6 +331,7 @@
 
     // ================= Android back button (used by updater.js) =================
     window.__openEarthBack = function () {
+        if (window.Open_Earth_Fields.closeMenu()) { return true; }
         if (!listBox.hidden) { closeList(); input.blur(); return true; }
         if (!agent.hidden) { toggleAgent(false); return true; }
         if (!side.hidden) { side.hidden = true; store.set('side', false); $$('.Activity_Button[data-panel]').forEach(function (b) { b.classList.remove('On'); }); $('[data-toggle="side"]').classList.remove('On'); return true; }

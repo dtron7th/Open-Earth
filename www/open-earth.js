@@ -615,6 +615,11 @@
                 var spot = photoreal ? null : scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
                 if (spot) { spot = C.Cartographic.fromCartesian(spot); document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey } })); }
             }
+            // a right-click on the ground: fields.js opens the menu of the area there
+            if (e.type === 'pointerup' && button === 2 && still && !photoreal) {
+                var under = scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
+                if (under) { under = C.Cartographic.fromCartesian(under); document.dispatchEvent(new CustomEvent('Open_Earth_Right_Click', { detail: { lon: under.longitude, lat: under.latitude, x: at.x, y: at.y } })); }
+            }
             endDrag();
             if (still && button === 2) { // double right-click = zoom away
                 var now = performance.now();

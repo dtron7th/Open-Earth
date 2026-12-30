@@ -5,6 +5,7 @@
    Shift + click takes one piece out. The properties (the first one: Color) are in the Properties window on the right.
    Every selected area gets its own pin with a name (a random ID-12345678 until it is renamed in Properties). Areas that are coloured,
    merged or named are kept, and their pins stay on the map while the Fields button is on; a click on a pin picks its area.
+   Right-click on a highlighted area (or on a pin) opens a small menu: Delete area.
    Colours are kept on this tablet, so a coloured field is still that colour the next time. */
 (function () {
     'use strict';
@@ -417,6 +418,12 @@
                 p = pinEls[id] = { el: document.createElement('button'), heightAt: 0, height: 0 };
                 p.el.className = 'Map_Pin'; p.el.innerHTML = '<span></span>' + pinSvg; p.el.style.display = 'none';
                 p.el.addEventListener('click', function (e) { this.blur(); if (e.shiftKey || shift) { togglePin(p.field); } else { choose(p.field); } });
+                p.el.addEventListener('contextmenu', function (e) { // right-click on a pin: its area's menu
+                    e.preventDefault(); e.stopPropagation();
+                    if (picks.indexOf(p.field) < 0) { choose(p.field); }
+                    var r = layerBox.getBoundingClientRect(), k = layerBox.clientWidth / r.width;
+                    openMenu(sets.filter(function (set) { return set.indexOf(p.field) >= 0; })[0], (e.clientX - r.left) * k, (e.clientY - r.top) * k);
+                });
                 p.el.addEventListener('wheel', function (e) { e.preventDefault(); O.box.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
                 layerBox.appendChild(p.el);
             }
@@ -490,11 +497,51 @@
         asked.push(at); O.say('Finding the field...');
         if (!busy) { scan(); }
     };
+    // ---- the right-click menu ----
+    var menu = $('.Area_Menu'), menuSet = null;
+    var closeMenu = function () { menu.hidden = true; menuSet = null; };
+    var openMenu = function (set, x, y) {
+        if (!set) { return; }
+        menuSet = set; menu.hidden = false;
+        menu.style.left = Math.max(4, Math.min(x, layerBox.clientWidth - menu.offsetWidth - 4)) + 'px';
+        menu.style.top = Math.max(4, Math.min(y, layerBox.clientHeight - menu.offsetHeight - 4)) + 'px';
+    };
+    // the whole area goes: highlight, colour, merge, name and pin. The land itself can be picked again as plain fields
+    var deleteArea = function (set) {
+        set.forEach(function (f) { f.color = undefined; f.group = 0; f.pin = null; delete f.before; });
+        picks = picks.filter(function (f) { return set.indexOf(f) < 0; });
+        regroup();
+        O.say('Area deleted', 2500);
+    };
+    $('.Area_Delete').addEventListener('click', function () {
+        var set = menuSet; closeMenu();
+        // the selection may have been put together again (better shapes) while the menu was open
+        if (set) { set = sets.filter(function (s) { return s === set || s.pin === set.pin; })[0]; }
+        if (set) { deleteArea(set); }
+    });
+    menu.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    document.addEventListener('Open_Earth_Right_Click', function (e) {
+        if (!on) { return; }
+        var x = toX(e.detail.lon), y = toY(e.detail.lat), k = layerBox.clientWidth / O.box.clientWidth;
+        openMenu(sets.filter(function (set) {
+            return (merged[set.key] && inside(merged[set.key], x, y)) || set.some(function (f) { return inside(f, x, y); });
+        })[0], e.detail.x * k, e.detail.y * k);
+    });
+    // anything else puts the menu away
+    document.addEventListener('pointerdown', function (e) { if (!menu.hidden && !menu.contains(e.target)) { closeMenu(); } }, true);
+    document.addEventListener('wheel', function () { if (!menu.hidden) { closeMenu(); } }, { capture: true, passive: true });
+    document.addEventListener('keydown', function (e) {
+        if (menu.hidden || menu.contains(e.target) && e.key !== 'Escape') { return; }
+        closeMenu();
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    window.addEventListener('blur', closeMenu);
+
     var toggle = function () {
         if (!O) { return; }
         if (!on && O.isGoogle()) { O.say('Fields work on the satellite photo - switch to Scan city in Layers first', 5000); return; }
         if (!on && !ground()) { O.say('Zoom in closer to pick a field', 4000); return; }
-        on = !on;
+        on = !on; closeMenu();
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
         if (on) { failedAt = 0; O.say('Tap a field to highlight it. Shift + click selects more', 4000); scan(); stillAt = 0; } else { run++; busy = false; button.classList.remove('Busy'); picks = []; sets = []; asked = []; O.hush(); draw(); }
         show(); pinsOnMap();
@@ -523,6 +570,6 @@
     hex.addEventListener('blur', show);
 
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; O.scene.postRender.addEventListener(movePins); });
-    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
+    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, closeMenu: function () { var was = !menu.hidden; closeMenu(); return was; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
     show();
 })();
