@@ -262,12 +262,13 @@ svg.Fill { stroke: none; }
 .Pin_Name { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--bright); outline: none; user-select: text; -webkit-user-select: text; }
 .Pin_Name:focus { border-color: var(--accent); }
 .Open_Earth_Pins { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
-.Field_Corners { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.Field_Corners { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .Field_Corners svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .Field_Corners polyline { fill: none; stroke-width: 3; stroke-linejoin: round; }
 .Field_Corner { position: absolute; left: 0; top: 0; width: 34px; height: 34px; padding: 0; border: none; background: none; pointer-events: auto; cursor: grab; touch-action: none; }
 .Field_Corner::before { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: #fff; border: 2px solid #111; box-sizing: border-box; }
 .Field_Corner.Middle::before { inset: 13px; background: #fff9; border-width: 1px; }
+.Field_Corner.Merge::before { inset: 5px; background: #2f7bf6; }
 .Field_Corner.Held { cursor: grabbing; }
 .Field_Corner.Held::before { inset: 8px; }
 .Map_Pin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: none; background: none; pointer-events: auto; will-change: transform; }

@@ -660,7 +660,7 @@
             // a tap on the ground: fields.js picks the field there (a finger may wobble a little)
             if (e.type === 'pointerup' && button === 0 && (drag.kind === 'pan' || drag.kind === 'orbit') && Math.hypot(at.x - drag.sx, at.y - drag.sy) < (e.pointerType === 'mouse' ? 4 : 12) && performance.now() - drag.t < 600) {
                 var spot = groundUnder(at.x, at.y);
-                if (spot) { document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey } })); }
+                if (spot) { document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey, x: at.x, y: at.y, finger: e.pointerType === 'touch' } })); }
             }
             // a right-click on the ground: fields.js opens the menu of the area there
             if (e.type === 'pointerup' && button === 2 && still) {
@@ -677,7 +677,13 @@
         box.addEventListener('pointerup', up);
         box.addEventListener('pointercancel', up);
         box.addEventListener('pointerleave', function () { cursor = null; if (ready) { statusSoon(); } });
-        box.addEventListener('dblclick', function (e) { if (ready && e.button === 0) { var at = place(e); addZoom(1.1, at.x, at.y); } });
+        box.addEventListener('dblclick', function (e) { 
+            if (!ready || e.button !== 0) { return; }
+            var at = place(e), spot = groundUnder(at.x, at.y);
+            // on the side of a highlighted field it makes a corner (fields.js), anywhere else it zooms in
+            if (spot && !document.dispatchEvent(new CustomEvent('Open_Earth_Double_Tap', { cancelable: true, detail: { lon: spot.longitude, lat: spot.latitude, x: at.x, y: at.y } }))) { return; }
+            addZoom(1.1, at.x, at.y);
+        });
         box.addEventListener('wheel', function (e) {
             e.preventDefault();
             if (!ready) { return; }

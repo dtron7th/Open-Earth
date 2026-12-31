@@ -6,8 +6,9 @@
    Shift + click takes one piece out. The properties (the first one: Color) are in the Properties window on the right.
    Every selected area gets its own pin with a name (a random ID-12345678 until it is renamed in Properties). Areas that are coloured,
    merged, named or shaped by hand are kept, and their pins stay on the map while the Fields button is on; a click on a pin picks its area.
-   A highlighted field shows a point on every corner, and the points make its shape: drag one to move that corner, drag the small dot in the
-   middle of a side to add a corner there, double-tap a corner to take it away. A shape changed by hand is never traced over again.
+   A highlighted field shows a point on every corner, and the points make its shape: drag one to move that corner, double-click a side (or
+   drag the small dot in its middle) to add a corner there, drop a corner on another one to merge the two, right-click a corner (or double-tap it
+   with a finger) to take it away. A shape changed by hand is never traced over again.
    Right-click on a highlighted area (or on a pin) opens a small menu: Delete area.
    Colours are kept on this tablet, so a coloured field is still that colour the next time.
    In Google 3D it works the same way: the fields are still found in the satellite photo, never in Google's own picture,
@@ -612,18 +613,43 @@
             for (var i = 0; i < n; i++) { corners.push(corner(f, i, false)); corners.push(corner(f, i, true)); }
         });
     };
+    var reshape = function (f, ring) { f.hand = true; f.rings = [ring].concat(f.rings.slice(1)); measure(f); regroup(); };
+    var dropCorner = function (f, i) {
+        if (f.rings[0].length <= 6) { O.say('A field needs at least 3 points', 2500); return; }
+        reshape(f, f.rings[0].filter(function (v, k) { return k >> 1 !== i; }));
+    };
+    var addCorner = function (f, i, x, y) { var ring = f.rings[0].slice(); ring.splice(2 * i + 2, 0, x, y); reshape(f, ring); }; // after corner i
+    // the side of a highlighted field under a click: which field, after which corner, and the exact place on it
+    var sideAt = function (d, reach) {
+        var best = null, x = toX(d.lon), y = toY(d.lat), done = [];
+        corners.forEach(function (c) {
+            if (done.indexOf(c.f) >= 0) { return; } done.push(c.f);
+            for (var p = c.f.rings[0], a = 0; a < p.length; a += 2) {
+                var z = (a + 2) % p.length, dx = p[z] - p[a], dy = p[z + 1] - p[a + 1], t = Math.max(0, Math.min(1, ((x - p[a]) * dx + (y - p[a + 1]) * dy) / (dx * dx + dy * dy || 1))), X = p[a] + dx * t, Y = p[a + 1] + dy * t;
+                var lon = (X - 0.5) * 2 * Math.PI, lat = toLat(Y), at = C.SceneTransforms.worldToWindowCoordinates(O.scene, C.Cartesian3.fromRadians(lon, lat, O.groundHeight(lon, lat) || 0));
+                var far = at ? Math.hypot(at.x - d.x, at.y - d.y) : Infinity;
+                if (far <= reach && (!best || far < best.far)) { best = { f: c.f, i: a / 2, x: X, y: Y, far: far }; }
+            }
+        });
+        return best;
+    };
+    document.addEventListener('Open_Earth_Double_Tap', function (e) {
+        var side = on && corners.length ? sideAt(e.detail, 14) : null; if (!side) { return; }
+        e.preventDefault(); // no zoom
+        addCorner(side.f, side.i, side.x, side.y);
+    });
     var corner = function (f, i, middle) { // middle: the dot halfway to the next corner
         var c = { f: f, i: i, middle: middle, el: document.createElement('button'), heightAt: 0, height: 0 }, lastTap = 0;
         c.el.className = 'Field_Corner' + (middle ? ' Middle' : ''); c.el.style.display = 'none'; c.el.tabIndex = -1;
         c.el.setAttribute('aria-label', middle ? 'Drag to add a corner' : 'Corner: drag to move');
         c.el.addEventListener('pointerdown', function (e) {
-            if (e.button || held) { return; }
+            if (held || (e.button && e.button !== 2)) { return; }
             e.preventDefault(); e.stopPropagation(); c.el.setPointerCapture(e.pointerId);
-            held = { c: c, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+            held = { c: c, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, right: e.button === 2 };
         });
         c.el.addEventListener('pointermove', function (e) {
             if (!held || held.c !== c || held.id !== e.pointerId) { return; }
-            e.stopPropagation();
+            e.stopPropagation(); if (held.right) { return; }
             if (!held.moved && Math.hypot(e.clientX - held.x, e.clientY - held.y) < (e.pointerType === 'mouse' ? 3 : 8)) { return; }
             var r = O.box.getBoundingClientRect(), g = O.groundUnder((e.clientX - r.left) * O.box.clientWidth / r.width, (e.clientY - r.top) * O.box.clientHeight / r.height);
             if (!g) { return; }
@@ -633,17 +659,25 @@
                 f.rings = [ring = ring.slice()].concat(f.rings.slice(1));
                 if (c.middle) { c.middle = false; c.i++; ring.splice(2 * c.i, 0, 0, 0); corners.forEach(function (o) { if (o !== c && o.f === f && o.i >= c.i) { o.i++; } }); }
             }
-            ring[2 * c.i] = toX(g.longitude); ring[2 * c.i + 1] = toY(g.latitude); c.heightAt = 0;
+            var b = layerBox.getBoundingClientRect(), k = layerBox.clientWidth / b.width, near = 16, onto = null;
+            corners.forEach(function (o) { // over another corner of this field: it sticks to it, and letting go makes them one
+                if (o === c || o.middle || o.f !== f || !o.at || ring.length <= 6) { return; }
+                var d = Math.hypot((e.clientX - b.left) * k - o.at[0], (e.clientY - b.top) * k - o.at[1]); if (d < near) { near = d; onto = o; }
+            });
+            if (held.onto !== onto) { if (held.onto) { held.onto.el.classList.remove('Merge'); } if (onto) { onto.el.classList.add('Merge'); } held.onto = onto; }
+            ring[2 * c.i] = onto ? ring[2 * onto.i] : toX(g.longitude); ring[2 * c.i + 1] = onto ? ring[2 * onto.i + 1] : toY(g.latitude); c.heightAt = 0;
             O.scene.requestRender();
         });
         var drop = function (e) {
             if (!held || held.c !== c || held.id !== e.pointerId) { return; }
-            var moved = held.moved; held = null; c.el.classList.remove('Held'); cornerLine.setAttribute('points', '');
-            if (moved) { measure(f); regroup(); return; }
-            if (e.type === 'pointerup' && !c.middle) { // two taps on a corner take it away
-                if (performance.now() - lastTap < 400 && f.rings[0].length > 6) { f.hand = true; f.rings = [f.rings[0].filter(function (v, k) { return k >> 1 !== c.i; })].concat(f.rings.slice(1)); measure(f); regroup(); }
-                lastTap = performance.now();
-            }
+            var moved = held.moved, right = held.right, onto = held.onto; held = null; if (onto) { onto.el.classList.remove('Merge'); } c.el.classList.remove('Held'); cornerLine.setAttribute('points', '');
+            if (moved) { if (onto) { dropCorner(f, c.i); } else { measure(f); regroup(); } return; }
+            if (e.type !== 'pointerup') { return; }
+            if (right) { if (!c.middle) { dropCorner(f, c.i); } return; }
+            var twice = performance.now() - lastTap < 400; lastTap = performance.now();
+            if (!twice) { return; }
+            if (c.middle) { var p = f.rings[0], a = 2 * c.i, z = (a + 2) % p.length; addCorner(f, c.i, (p[a] + p[z]) / 2, (p[a + 1] + p[z + 1]) / 2); }
+            else if (e.pointerType === 'touch') { dropCorner(f, c.i); } // a finger has no right-click
         };
         c.el.addEventListener('pointerup', drop); c.el.addEventListener('pointercancel', drop);
         c.el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -809,6 +843,7 @@
     window.addEventListener('keyup', function (e) { if (e.key === 'Shift') { shift = false; } }, true);
     window.addEventListener('blur', function () { shift = false; });
     document.addEventListener('Open_Earth_Tap', function (e) {
+        if (on && corners.length && e.detail.x !== undefined && sideAt(e.detail, e.detail.finger ? 14 : 9)) { return; } // on a side: maybe the first half of a double-click, the selection stays
         if (on) { pickAt({ x: toX(e.detail.lon), y: toY(e.detail.lat), shift: e.detail.shift || shift }, false); }
     });
     COLORS.forEach(function (color) {
