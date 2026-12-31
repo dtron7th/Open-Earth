@@ -331,10 +331,47 @@
         var ty = Math.tan(camera.frustum.fovy / 2), tx = ty * box.clientWidth / box.clientHeight;
         return unit(mix(v.dir, 1, v.right, (x / box.clientWidth * 2 - 1) * tx, v.up, (1 - y / box.clientHeight * 2) * ty));
     };
+    // Ground under Google's 3D city, from the height pictures (sea-level height + geoid, a few metres exact).
+    // Asking the 3D city itself means testing every triangle in it, far too slow to do for each name and each frame.
+    var softGrids = new Map();
+    var softGround = function (lon, lat) { // undefined while its height picture is on its way
+        var z = pose.h < 4000 ? 12 : pose.h < 12000 ? 10 : 8, n = Math.pow(2, z), x = lonToX(lon, z), y = latToY(lat, z), X = Math.floor(x), Y = Math.floor(y), key = z + '/' + X + '/' + Y, t = softGrids.get(key);
+        if (!t) {
+            t = { grid: null }; softGrids.set(key, t);
+            if (softGrids.size > 60) { softGrids.delete(softGrids.keys().next().value); }
+            loadHeights(z, (X % n + n) % n, clamp(Y, 0, n - 1)).then(function (grid) { t.grid = grid; labelsFor = -1; }, function () { setTimeout(function () { softGrids.delete(key); }, 5000); });
+        }
+        return t.grid ? readHeight(t.grid, (x - X) * 256, (y - Y) * 256) + geoidAt(lon, lat) : undefined;
+    };
+    var exact = { t: -1e9, lon: 9, lat: 9, h: undefined };
     var surfaceHeight = function (lon, lat) {
         var g = new C.Cartographic(lon, lat), h;
-        try { h = photoreal ? photoreal.getHeight(g, scene) : scene.globe.getHeight(g); } catch (e) { h = undefined; }
+        if (photoreal) {
+            var soft = softGround(lon, lat);
+            if (pose.h - (soft === undefined ? 1500 : soft) > 600) { return soft; }
+            // close to the ground the roofs matter too: ask the 3D city, at most a few times a second
+            var now = performance.now();
+            if (now - exact.t < 200 && Math.hypot(lon - exact.lon, lat - exact.lat) * R < 40) { return exact.h; }
+            try { h = photoreal.getHeight(g, scene); } catch (e) { h = undefined; }
+            if (h === undefined || h < -600) { h = soft; }
+            exact = { t: now, lon: lon, lat: lat, h: h };
+            return h;
+        }
+        try { h = scene.globe.getHeight(g); } catch (e) { h = undefined; }
         return h < -600 ? undefined : h; // while the ground is still loading, its first rough shape cuts far below the surface
+    };
+    // where the line of sight through a pixel meets that ground: { longitude, latitude, height above the sea }
+    var softHit = function (x, y) {
+        var line = new C.Ray(camera.positionWC, camera.getPickRay(new C.Cartesian2(x, y)).direction), h = 0, at = null;
+        for (var i = 0; i < 4; i++) {
+            var hit = C.IntersectionTests.rayEllipsoid(line, new C.Ellipsoid(R + h, R + h, 6356752.3142 + h));
+            if (!hit || hit.start < 0) { return null; }
+            at = C.Cartographic.fromCartesian(C.Ray.getPoint(line, hit.start));
+            var next = softGround(at.longitude, at.latitude);
+            if (next === undefined) { return { longitude: at.longitude, latitude: at.latitude }; }
+            h = next;
+        }
+        return { longitude: at.longitude, latitude: at.latitude, height: h - geoidAt(at.longitude, at.latitude) };
     };
     var pixelSize = function (distance) { return distance * 2 * Math.tan(camera.frustum.fovy / 2) / box.clientHeight; };
 
@@ -733,14 +770,24 @@
         if (changed) { apply(); }
     };
     // on slower graphics cards the picture gets a little coarser while the Earth moves, and sharp again when it stops
-    var SIZES = LITE ? [0.75, 0.62, 0.5] : [1, 0.8, 0.62], sizeStep = 0, slowness = 16, frames = 0;
+    // and Google's 3D city gets a little less detail on tablets that can't keep up
+    var SIZES = LITE ? [0.75, 0.62, 0.5, 0.4] : [1, 0.8, 0.62, 0.5], sizeStep = MOBILE ? 1 : 0, slowness = 16, frames = 0, slowFor = 0;
+    var rate = { ms: 0, frames: 0, fps: 0 }; // the real frame rate while the Earth moves (status bar)
+    var cityDetail = function () { return (LITE ? 28 : MOBILE ? 20 : 16) * [1, 1.25, 1.6, 2][sizeStep]; };
+    var setStep = function (n) { sizeStep = n; frames = 0; slowFor = 0; slowness = 20; if (googleTiles) { googleTiles.maximumScreenSpaceError = cityDetail(); } };
+    var wasMoving = false;
     var keepSmooth = function (now, ms) {
         var moving = now - movedAt < 350;
-        if (moving && ms < 250) {
-            slowness += (ms - slowness) * 0.12; frames++;
-            if (frames > 12 && slowness > 30 && sizeStep < 2) { sizeStep++; frames = 0; slowness = 22; }
-            else if (frames > 240 && slowness < 17.5 && sizeStep > 0) { sizeStep--; frames = 0; }
-        }
+        if (moving && wasMoving) {
+            ms = Math.min(ms, 1000);
+            rate.ms += ms; rate.frames++;
+            if (rate.ms > 500) { rate.fps = Math.round(rate.frames * 1000 / rate.ms); rate.ms = rate.frames = 0; }
+            slowness += (Math.min(ms, 120) - slowness) * 0.15; frames++;
+            slowFor = slowness > 27 ? slowFor + ms : 0;
+            if (slowFor > 500 && frames > 3 && sizeStep < SIZES.length - 1) { setStep(sizeStep + 1); }
+            else if (frames > 300 && slowness < 17.5 && sizeStep > 0) { setStep(sizeStep - 1); }
+        } else if (!moving) { rate.ms = rate.frames = rate.fps = 0; }
+        wasMoving = moving;
         var size = moving ? SIZES[sizeStep] : SIZES[0];
         if (widget.resolutionScale !== size) { widget.resolutionScale = size; scene.msaaSamples = size < 1 ? 1 : MSAA; scene.requestRender(); }
     };
@@ -768,8 +815,8 @@
         statusWanted = false;
         var at = { longitude: pose.lon, latitude: pose.lat }, elevation;
         if (cursor && !drag) {
-            var hit = photoreal ? pick(cursor.x, cursor.y) : scene.globe.pick(camera.getPickRay(new C.Cartesian2(cursor.x, cursor.y)), scene);
-            if (hit) { at = C.Cartographic.fromCartesian(hit); elevation = at.height; }
+            var hit = photoreal ? softHit(cursor.x, cursor.y) : scene.globe.pick(camera.getPickRay(new C.Cartesian2(cursor.x, cursor.y)), scene);
+            if (hit) { at = photoreal ? hit : C.Cartographic.fromCartesian(hit); elevation = at.height; }
         }
         statusText.textContent = degrees(at.latitude, 'N', 'S') + '  ' + degrees(at.longitude, 'E', 'W') +
             (elevation !== undefined && pose.h < 2e6 ? '  \u00b7  Elevation: ' + metres(elevation) : '') + '  \u00b7  Camera: ' + metres(pose.h);
@@ -1815,7 +1862,8 @@
     };
     // ground height from the detailed grid when it is already here, otherwise from the drawn surface
     var knownGround = function (lon, lat) {
-        var x = lonToX(lon, 14), y = latToY(lat, 14), t = photoreal ? null : tiles.get(Math.floor(x) + '/' + Math.floor(y));
+        if (photoreal) { return softGround(lon, lat); }
+        var x = lonToX(lon, 14), y = latToY(lat, 14), t = tiles.get(Math.floor(x) + '/' + Math.floor(y));
         return t && t.data ? readHeight(t.data.grid, (x % 1) * 256, (y % 1) * 256) : surfaceHeight(lon, lat);
     };
     var updateLabels = function () {
@@ -2099,6 +2147,11 @@
     var viewButton = win.querySelector('.Open_Earth_View_Button');
     var showGoogle = function (on) {
         photoreal = on ? googleTiles : null;
+        if (on && MOBILE) { // the scan city's buildings and trees give their memory back; they are made again when it is shown
+            Array.from(cells.entries()).forEach(function (c) { dropCell(c[0], c[1]); });
+            buildQueue = [];
+            groves.forEach(function (s, key) { if (s.grove) { city.remove(s.grove); } groves.delete(key); });
+        }
         if (googleTiles) { googleTiles.show = on; }
         scene.globe.show = !on; city.show = !on;
         if (osmTiles) { osmTiles.show = !on && city.buildings !== false; }
@@ -2114,10 +2167,15 @@
     viewButton.addEventListener('click', function () { showGoogle(!photoreal); this.blur(); });
     var startPhotoreal = function () { // Google's textured 3D tiles
         if (!GOOGLE_MAPS_KEY && CESIUM_ION_TOKEN) { C.Ion.defaultAccessToken = CESIUM_ION_TOKEN; }
-        var go = GOOGLE_MAPS_KEY ? C.createGooglePhotorealistic3DTileset({ key: GOOGLE_MAPS_KEY, onlyUsingWithGoogleGeocoder: true }, { showCreditsOnScreen: true })
-            : C.Cesium3DTileset.fromIonAssetId(2275207, { enableCollision: true, showCreditsOnScreen: true });
+        // Cesium's own limits (up to 2.5 GB of city in memory) are made for PCs: a tablet chokes on them
+        var options = tileOptions();
+        options.enableCollision = true; options.showCreditsOnScreen = true; options.maximumScreenSpaceError = cityDetail();
+        if (MOBILE && !LITE) { options.cacheBytes = 256 * 1048576; options.maximumCacheOverflowBytes = 128 * 1048576; }
+        var go = GOOGLE_MAPS_KEY ? C.createGooglePhotorealistic3DTileset({ key: GOOGLE_MAPS_KEY, onlyUsingWithGoogleGeocoder: true }, options)
+            : C.Cesium3DTileset.fromIonAssetId(2275207, options);
         return go.then(function (tileset) {
             googleTiles = scene.primitives.add(tileset);
+            googleTiles.maximumScreenSpaceError = cityDetail();
             showGoogle(true);
         });
     };
@@ -2201,6 +2259,7 @@
             location.reload();
         });
         camera.frustum.near = 0.5;
+        if (MOBILE) { scene.sunBloom = false; } // the glow around the sun costs a few extra full-screen passes
         widget.canvas.style.outline = 'none';
         // when the ground has finished loading, names and buildings are put on it again
         scene.globe.tileLoadProgressEvent.addEventListener(function (left) { if (!left) { cityWanted = true; labelsFor = -1; } });
@@ -2401,6 +2460,7 @@
         removeTiles: function (i) { var t = ownTiles[i]; if (!t) { return; } if (t.tileset) { scene.primitives.remove(t.tileset); } ownTiles.splice(i, 1); keepTiles(); scene.requestRender(); },
         hasGoogle: function () { return !!googleTiles; },
         isGoogle: function () { return !!photoreal; },
+        fps: function () { return rate.fps; }, // frames per second while moving, 0 when the Earth stands still
         setKey: function (key) { setKey(key || ''); },
         hasKey: function () { return !!(GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN); },
         // graphics: 'full' or 'lite' (less memory); takes effect after the app restarts

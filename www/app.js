@@ -331,12 +331,11 @@
     var net = function () { netBox.textContent = navigator.onLine ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !navigator.onLine); };
     window.addEventListener('online', net); window.addEventListener('offline', net); net();
     document.addEventListener('Open_Earth_Ready', function () {
-        var e = E(), frames = 0;
+        var e = E();
         Object.keys(layers).forEach(function (k) { if (layers[k] === false) { e.layer(k, false); } });
         setStrength(+strength.value);
         if (layers.heights === true) { e.layer('heights', true); }
-        window.Sozin_Open_Earth.scene.postRender.addEventListener(function () { frames++; });
-        setInterval(function () { fpsBox.textContent = frames ? frames + ' fps' : 'idle'; frames = 0; mode(); }, 1000);
+        setInterval(function () { var f = e.fps(); fpsBox.textContent = f ? f + ' fps' : 'idle'; mode(); }, 1000);
         if (!scanList) { fetch('open-earth-scans/index.json').then(function (r) { return r.json(); }).then(function (j) { scanList = j.scans || []; }).catch(function () { scanList = []; }); }
         cityButtons(); mode();
     });
