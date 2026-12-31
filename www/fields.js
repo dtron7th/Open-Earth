@@ -6,7 +6,9 @@
    Every selected area gets its own pin with a name (a random ID-12345678 until it is renamed in Properties). Areas that are coloured,
    merged or named are kept, and their pins stay on the map while the Fields button is on; a click on a pin picks its area.
    Right-click on a highlighted area (or on a pin) opens a small menu: Delete area.
-   Colours are kept on this tablet, so a coloured field is still that colour the next time. */
+   Colours are kept on this tablet, so a coloured field is still that colour the next time.
+   In Google 3D it works the same way: the fields are still found in the satellite photo, never in Google's own picture,
+   and the highlight is laid over Google's 3D ground. */
 (function () {
     'use strict';
     var $ = function (s) { return document.querySelector(s); };
@@ -125,9 +127,45 @@
     };
     var drawn = [];
     var clearOld = function () { oldLayers.splice(0).forEach(function (l) { O.scene.imageryLayers.remove(l, true); }); O.scene.requestRender(); };
+    // ---- the same highlight in Google 3D, where there is no photo to lay tiles over: colour draped over the 3D ground ----
+    var drape = null, nextDrape = null, drapeRun = 0; // what shows now, and what is still being made
+    var dropDrape = function (d) { if (d) { d.forEach(function (p) { O.scene.primitives.remove(p); }); } };
+    var points = function (p) { var out = []; for (var i = 0; i < p.length; i += 2) { out.push(C.Cartesian3.fromRadians((p[i] - 0.5) * 2 * Math.PI, toLat(p[i + 1]))); } return out; };
+    var drawGoogle = function () {
+        var mine = ++drapeRun;
+        dropDrape(nextDrape); nextDrape = null;
+        if (!on || !picks.length || !O.isGoogle()) { dropDrape(drape); drape = null; O.scene.requestRender(); return; }
+        var fills = [], lines = [];
+        shapes().forEach(function (f) {
+            var color = C.Color.fromCssColorString(f.color || PLAIN), areas = [];
+            f.rings.forEach(function (p) { // a ring inside another one is a hole in it
+                if (p.length < 6) { return; }
+                var pts = points(p), home = areas.filter(function (a) { return inside({ box: f.box, rings: [a.ring] }, p[0], p[1]); })[0];
+                if (home) { home.holes.push(new C.PolygonHierarchy(pts)); } else { areas.push({ ring: p, pts: pts, holes: [] }); }
+                lines.push(new C.GeometryInstance({ geometry: new C.GroundPolylineGeometry({ positions: pts, loop: true, width: 4 }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) } }));
+            });
+            areas.forEach(function (a) {
+                fills.push(new C.GeometryInstance({ geometry: new C.PolygonGeometry({ polygonHierarchy: new C.PolygonHierarchy(a.pts, a.holes) }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color.withAlpha(0.4)) } }));
+            });
+        });
+        if (!fills.length) { return; }
+        var look = function (o) { o.classificationType = C.ClassificationType.CESIUM_3D_TILE; o.allowPicking = false; return o; };
+        nextDrape = [O.scene.primitives.add(new C.GroundPrimitive(look({ geometryInstances: fills, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true }) })))];
+        if (C.GroundPolylinePrimitive.isSupported(O.scene)) { nextDrape.push(O.scene.primitives.add(new C.GroundPolylinePrimitive(look({ geometryInstances: lines, appearance: new C.PolylineColorAppearance() })))); }
+        // the old highlight stays until the new one is ready, so nothing blinks
+        var wait = function () {
+            if (mine !== drapeRun) { return; }
+            O.scene.requestRender();
+            if (!nextDrape.every(function (p) { return p.ready; })) { setTimeout(wait, 50); return; }
+            dropDrape(drape); drape = nextDrape; nextDrape = null;
+        };
+        wait();
+    };
     var draw = function () {
         clearTimeout(drawTimer); drawTimer = null;
         if (!O) { return; }
+        drawGoogle();
+        if (O.isGoogle()) { if (layer) { oldLayers.push(layer); layer = null; } drawn = []; clearOld(); return; }
         if (layer) { oldLayers.push(layer); layer = null; }
         if (!on || !picks.length) { drawn = []; clearOld(); return; }
         var b = [1, 1, 0, 0];
@@ -159,10 +197,9 @@
         var w = O.box.clientWidth, h = O.box.clientHeight, above = O.above(), pts = [], cam = O.scene.camera.positionWC;
         if (above > 12000) { return null; }
         for (var i = 0; i <= 4; i++) { for (var j = 0; j <= 4; j++) {
-            var hit = O.scene.globe.pick(O.scene.camera.getPickRay(new C.Cartesian2(w * (0.02 + 0.24 * i), h * (0.02 + 0.24 * j))), O.scene);
-            if (!hit) { continue; }
-            var c = C.Cartographic.fromCartesian(hit);
-            pts.push({ x: toX(c.longitude), y: toY(c.latitude), d: C.Cartesian3.distance(hit, cam) });
+            var c = O.groundUnder(w * (0.02 + 0.24 * i), h * (0.02 + 0.24 * j));
+            if (!c) { continue; }
+            pts.push({ x: toX(c.longitude), y: toY(c.latitude), d: C.Cartesian3.distance(C.Cartesian3.fromRadians(c.longitude, c.latitude, c.height || 0), cam) });
         } }
         if (pts.length < 4) { return null; }
         pts.sort(function (a, b) { return a.d - b.d; });
@@ -289,7 +326,7 @@
     // after moving to new ground the fields there are highlighted as well
     var still = '', stillAt = 0;
     var follow = function () {
-        if (!on || busy || !O || O.isGoogle() || document.hidden || performance.now() - failedAt < 15000) { return; }
+        if (!on || busy || !O || document.hidden || performance.now() - failedAt < 15000) { return; }
         var p = O.pose, key = [p.lon.toFixed(7), p.lat.toFixed(7), Math.round(p.h), p.pitch.toFixed(3), p.heading.toFixed(3), O.box.clientWidth, O.box.clientHeight].join();
         if (key !== still) { still = key; stillAt = performance.now(); return; }
         if (!stillAt || performance.now() - stillAt < 700) { return; }
@@ -443,12 +480,12 @@
     };
     var movePins = function () { // after every picture of the Earth
         var ids = Object.keys(pinEls); if (!ids.length) { return; }
-        var now = performance.now(), hide = O.isGoogle() || O.above() > 60000, k = layerBox.clientWidth / O.box.clientWidth, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
+        var now = performance.now(), hide = O.above() > 60000, k = layerBox.clientWidth / O.box.clientWidth, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
         ids.forEach(function (id) {
             var p = pinEls[id], at = null;
             if (!hide) {
                 if (!p.heightAt || now - p.heightAt > 1000) { // the ground gets finer while it loads
-                    var g = new C.Cartographic((p.x - 0.5) * 2 * Math.PI, toLat(p.y)), h = O.scene.globe.getHeight(g);
+                    var g = new C.Cartographic((p.x - 0.5) * 2 * Math.PI, toLat(p.y)), h = O.groundHeight(g.longitude, g.latitude);
                     if (h !== undefined) { p.height = h; }
                     p.heightAt = now; p.world = C.Cartesian3.fromRadians(g.longitude, g.latitude, p.height);
                 }
@@ -539,7 +576,6 @@
 
     var toggle = function () {
         if (!O) { return; }
-        if (!on && O.isGoogle()) { O.say('Fields work on the satellite photo - switch to Scan city in Layers first', 5000); return; }
         if (!on && !ground()) { O.say('Zoom in closer to pick a field', 4000); return; }
         on = !on; closeMenu();
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
@@ -570,6 +606,8 @@
     hex.addEventListener('blur', show);
 
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; O.scene.postRender.addEventListener(movePins); });
+    // switching between the scan city and Google 3D takes the highlights along
+    document.addEventListener('Open_Earth_View', function () { if (!O) { return; } Object.keys(pinEls).forEach(function (id) { pinEls[id].heightAt = 0; }); draw(); });
     window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, closeMenu: function () { var was = !menu.hidden; closeMenu(); return was; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
     show();
 })();

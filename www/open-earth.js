@@ -373,6 +373,12 @@
         }
         return { longitude: at.longitude, latitude: at.latitude, height: h - geoidAt(at.longitude, at.latitude) };
     };
+    // the ground under a pixel as { longitude, latitude }, in the scan city and in Google 3D (null = sky)
+    var groundUnder = function (x, y) {
+        if (photoreal) { return softHit(x, y); }
+        var hit = scene.globe.pick(camera.getPickRay(new C.Cartesian2(x, y)), scene);
+        return hit ? C.Cartographic.fromCartesian(hit) : null;
+    };
     var pixelSize = function (distance) { return distance * 2 * Math.tan(camera.frustum.fovy / 2) / box.clientHeight; };
 
     // the last camera pose that was all real numbers: a turn that goes wrong (for example around a point
@@ -649,13 +655,13 @@
             var still = !drag.moved, button = drag.button;
             // a tap on the ground: fields.js picks the field there (a finger may wobble a little)
             if (e.type === 'pointerup' && button === 0 && (drag.kind === 'pan' || drag.kind === 'orbit') && Math.hypot(at.x - drag.sx, at.y - drag.sy) < (e.pointerType === 'mouse' ? 4 : 12) && performance.now() - drag.t < 600) {
-                var spot = photoreal ? null : scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
-                if (spot) { spot = C.Cartographic.fromCartesian(spot); document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey } })); }
+                var spot = groundUnder(at.x, at.y);
+                if (spot) { document.dispatchEvent(new CustomEvent('Open_Earth_Tap', { detail: { lon: spot.longitude, lat: spot.latitude, shift: e.shiftKey } })); }
             }
             // a right-click on the ground: fields.js opens the menu of the area there
-            if (e.type === 'pointerup' && button === 2 && still && !photoreal) {
-                var under = scene.globe.pick(camera.getPickRay(new C.Cartesian2(at.x, at.y)), scene);
-                if (under) { under = C.Cartographic.fromCartesian(under); document.dispatchEvent(new CustomEvent('Open_Earth_Right_Click', { detail: { lon: under.longitude, lat: under.latitude, x: at.x, y: at.y } })); }
+            if (e.type === 'pointerup' && button === 2 && still) {
+                var under = groundUnder(at.x, at.y);
+                if (under) { document.dispatchEvent(new CustomEvent('Open_Earth_Right_Click', { detail: { lon: under.longitude, lat: under.latitude, x: at.x, y: at.y } })); }
             }
             endDrag();
             if (still && button === 2) { // double right-click = zoom away
@@ -2283,7 +2289,8 @@
         window.Sozin_Open_Earth = { scene: scene, pose: pose, apply: apply, flyTo: flyTo, cells: cells, tiles: tiles, groves: groves,
             tools: { // for fields.js
                 scene: scene, box: box, pose: pose, photoTile: photoTile, mapTile: mapTile, say: showMessage, hush: hideMessage,
-                above: function () { return pose.h - (surfaceHeight(pose.lon, pose.lat) || 0); }, isGoogle: function () { return !!photoreal; }
+                above: function () { return pose.h - (surfaceHeight(pose.lon, pose.lat) || 0); }, isGoogle: function () { return !!photoreal; },
+                groundUnder: groundUnder, groundHeight: function (lon, lat) { return photoreal ? softGround(lon, lat) : scene.globe.getHeight(new C.Cartographic(lon, lat)); }
             } };
         document.dispatchEvent(new CustomEvent('Open_Earth_Ready'));
     };
