@@ -203,7 +203,6 @@ svg.Fill { stroke: none; }
 .Open_Earth_Corner { position: absolute; left: 12px; bottom: 12px; right: 80px; display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 8px; z-index: 3; pointer-events: none; }
 .Open_Earth_Corner > * { pointer-events: auto; }
 .Open_Earth_Corner_Button { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid #ffffff22; border-radius: 50%; background: #1f1f1fd9; color: var(--bright); font-weight: 600; }
-.Open_Earth_View_Button { flex: none; height: 32px; padding: 0 14px; border: none; border-radius: 16px; background: var(--accent); color: #fff; font-weight: 600; white-space: nowrap; }
 .Open_Earth_Credits { max-width: 100%; padding: 2px 10px; border-radius: 10px; background: #1f1f1fd9; color: var(--text); font-size: 11px; line-height: 20px; }
 .Open_Earth_Credits .cesium-widget-credits { position: static; }
 .Open_Earth_Credits.Open_Earth_Credits_Folded { display: none; }

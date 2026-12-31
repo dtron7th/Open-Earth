@@ -2160,7 +2160,6 @@
         credit('Trees: Canopy Height Map v2, Meta and World Resources Institute (CC BY 4.0)');
     };
     // Google's city is the one to look at. The scan city is open data: the one to measure, edit and use with AI
-    var viewButton = win.querySelector('.Open_Earth_View_Button');
     var showGoogle = function (on) {
         photoreal = on ? googleTiles : null;
         if (on && MOBILE) { // the scan city's buildings and trees give their memory back; they are made again when it is shown
@@ -2172,15 +2171,12 @@
         scene.globe.show = !on; city.show = !on;
         if (osmTiles) { osmTiles.show = !on && city.buildings !== false; }
         ownTiles.forEach(function (t) { if (t.tileset) { t.tileset.show = !on; } });
-        viewButton.hidden = !googleTiles;
-        viewButton.textContent = on ? 'Show scan city' : 'Show Google 3D';
         win.querySelector('.Open_Earth_Credits_Button').hidden = on;
         credits.classList.toggle('Open_Earth_Credits_Folded', !on); // Google's credits have to stay in view
         if (!on) { openData(); }
         cityWanted = true; labelsFor = -1; viewChanged(); scene.requestRender();
         document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: on, hasGoogle: !!googleTiles } }));
     };
-    viewButton.addEventListener('click', function () { chooseCity(!photoreal); showGoogle(!photoreal); this.blur(); });
     var startPhotoreal = function () { // Google's textured 3D tiles
         googleLoading = true;
         var tell = function () { document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: !!photoreal, hasGoogle: !!googleTiles } })); };
@@ -2353,7 +2349,7 @@
         GOOGLE_MAPS_KEY = /^AIza/.test(key) ? key : ''; CESIUM_ION_TOKEN = key && !GOOGLE_MAPS_KEY ? key : '';
         keyBox.hidden = true; keyInput.value = '';
         if (!ready) { return; }
-        if (googleTiles) { scene.primitives.remove(googleTiles); googleTiles = photoreal = null; viewButton.hidden = true; }
+        if (googleTiles) { scene.primitives.remove(googleTiles); googleTiles = photoreal = null; }
         if (!key) { stopOsm(); openData(); cityWanted = true; viewChanged(); showMessage('Showing the free open data', 3000); return; }
         if (!GOOGLE_MAPS_KEY) { stopOsm(); showMessage('Loading 3D Tiles buildings...'); startOsm().then(function () { hideMessage(); viewChanged(); }); return; }
         showMessage('Loading Google 3D...');
