@@ -1960,6 +1960,113 @@
     };
 
     // =====================================================================
+    //  HEIGHT MAP  -  the ground painted by its height: black is the lowest ground on screen, white the highest.
+    //  Made from the same height pictures as the 3D ground, laid between the satellite photo and the borders.
+    // =====================================================================
+    var heights = { on: false, strength: 0.85, layer: null, old: [], low: 0, high: 0, seen: '', timer: null, run: 0 };
+    var HeightPaint = function (low, high) {
+        this.low = low; this.high = high;
+        this.tilingScheme = new C.WebMercatorTilingScheme(); this.rectangle = this.tilingScheme.rectangle;
+        this.tileWidth = this.tileHeight = 256; this.minimumLevel = 0; this.maximumLevel = 16; this.hasAlphaChannel = false;
+        this.errorEvent = new C.Event(); this.credit = undefined; this.proxy = undefined; this.tileDiscardPolicy = undefined;
+    };
+    HeightPaint.prototype.getTileCredits = function () { return undefined; };
+    HeightPaint.prototype.pickFeatures = function () { return undefined; };
+    HeightPaint.prototype.requestImage = function (x, y, level) {
+        var low = this.low, scale = 255 / (this.high - this.low), z = Math.min(level, 14), s = Math.pow(2, level - z), X = Math.floor(x / s), Y = Math.floor(y / s);
+        return loadHeights(z, X, Y).then(function (grid) {
+            var c = document.createElement('canvas');
+            c.width = c.height = 256;
+            var g = c.getContext('2d'), image = g.createImageData(256, 256), d = new Uint32Array(image.data.buffer), ox = (x / s - X) * 256, oy = (y / s - Y) * 256;
+            for (var j = 0, i = 0; j < 256; j++) {
+                for (var k = 0; k < 256; k++, i++) {
+                    var v = clamp((readHeight(grid, ox + (k + 0.5) / s, oy + (j + 0.5) / s) - low) * scale, 0, 255) | 0;
+                    d[i] = 0xff000000 | v << 16 | v << 8 | v;
+                }
+            }
+            g.putImageData(image, 0, 0);
+            return c;
+        });
+    };
+    // the lowest and highest ground in view, read from a few small-scale height pictures
+    var heightRange = function () {
+        var v = view(pose), spots = [], across = 40, down = 30, near = Infinity, need = {};
+        for (var j = 0; j < down; j++) {
+            for (var i = 0; i < across; i++) {
+                var r = new C.Ray(v.pos, ray(v, (i + 0.5) / across * box.clientWidth, (j + 0.5) / down * box.clientHeight));
+                var hit = C.IntersectionTests.rayEllipsoid(r, C.Ellipsoid.WGS84);
+                if (!hit || hit.start < 0) { continue; }
+                var g = C.Cartographic.fromCartesian(C.Ray.getPoint(r, hit.start));
+                spots.push({ lon: g.longitude, lat: g.latitude, far: hit.start, middle: Math.abs(i - across / 2) < 2 && Math.abs(j - down / 2) < 2 });
+                near = Math.min(near, hit.start);
+            }
+        }
+        // mountains far away on the horizon should not turn the ground in front black
+        var mid = spots.filter(function (s) { return s.middle; })[0], reach = Math.min(mid ? mid.far : Infinity, near * 4);
+        spots = spots.filter(function (s) { return s.far <= reach * 2.5; });
+        var z = clamp(Math.floor(Math.log2(EARTH * Math.cos(pose.lat) / Math.max(reach, 1))), 0, 14), count = Math.pow(2, z);
+        spots.forEach(function (s) {
+            s.x = clamp(lonToX(s.lon, z), 0, count - 1e-6); s.y = clamp(latToY(s.lat, z), 0, count - 1e-6);
+            s.key = Math.floor(s.x) + '/' + Math.floor(s.y); need[s.key] = null;
+        });
+        return Promise.all(Object.keys(need).map(function (key) {
+            var p = key.split('/');
+            return loadHeights(z, +p[0], +p[1]).then(function (grid) { need[key] = grid; }, function () { /* no heights here */ });
+        })).then(function () {
+            var found = [];
+            spots.forEach(function (s) { if (need[s.key]) { found.push(readHeight(need[s.key], (s.x % 1) * 256, (s.y % 1) * 256)); } });
+            if (!found.length) { return null; }
+            found.sort(function (a, b) { return a - b; });
+            var low = found[Math.floor(found.length * 0.003)], high = found[Math.ceil(found.length * 0.997) - 1], least = 20;
+            if (high - low < least) { var m = (low + high) / 2; low = m - least / 2; high = m + least / 2; } // flat land stays an even gray
+            return { low: low, high: high };
+        });
+    };
+    var clearHeights = function () { heights.old.splice(0).forEach(function (l) { scene.imageryLayers.remove(l, true); }); scene.requestRender(); };
+    var paintHeights = function (r) {
+        heights.low = r.low; heights.high = r.high;
+        if (heights.layer) { heights.old.push(heights.layer); }
+        while (heights.old.length > 1) { scene.imageryLayers.remove(heights.old.shift(), true); }
+        var mine = heights.layer = new C.ImageryLayer(new HeightPaint(r.low, r.high), { alpha: heights.strength }), tries = 0;
+        scene.imageryLayers.add(mine, scene.imageryLayers.indexOf(bordersLayer));
+        document.dispatchEvent(new CustomEvent('Open_Earth_Heights', { detail: { low: Math.round(r.low), high: Math.round(r.high) } }));
+        scene.requestRender();
+        // the old shades come off when the new ones have loaded, so nothing blinks
+        var wait = function () {
+            if (mine !== heights.layer) { return; }
+            if (++tries < 3 || (!scene.globe.tilesLoaded && tries < 40)) { scene.requestRender(); setTimeout(wait, 150); return; }
+            clearHeights();
+        };
+        if (heights.old.length) { wait(); }
+    };
+    var measureHeights = function () { // when the camera has stopped somewhere new
+        if (!heights.on || photoreal || !box.clientWidth || performance.now() - movedAt < 350) { return; }
+        var seen = [pose.lon.toFixed(7), pose.lat.toFixed(7), Math.round(pose.h), pose.heading.toFixed(3), pose.pitch.toFixed(3), box.clientWidth, box.clientHeight].join();
+        if (seen === heights.seen) { return; }
+        heights.seen = seen;
+        var run = ++heights.run;
+        heightRange().then(function (r) {
+            if (run !== heights.run || !heights.on) { return; }
+            if (!r) { setTimeout(function () { if (run === heights.run) { heights.seen = ''; } }, 3000); return; } // offline: try again
+            var span = Math.max(r.high - r.low, heights.high - heights.low) * 0.08;
+            if (!heights.layer || Math.abs(r.low - heights.low) > span || Math.abs(r.high - heights.high) > span) { paintHeights(r); }
+        });
+    };
+    var showHeights = function (on) {
+        if (on === heights.on) { return; }
+        heights.on = on; heights.seen = ''; heights.run++;
+        clearInterval(heights.timer);
+        if (on) {
+            heights.timer = setInterval(measureHeights, 250);
+            measureHeights();
+            if (photoreal) { showMessage('The height map shows in Scan city - switch in Layers', 5000); }
+        } else {
+            if (heights.layer) { heights.old.push(heights.layer); heights.layer = null; }
+            clearHeights();
+        }
+    };
+
+    // =====================================================================
     //  START
     // =====================================================================
     var loadLibrary = function () {
@@ -2262,14 +2369,19 @@
         goToView: when(function (v) { Object.assign(pose, { lon: v.lon * RAD, lat: v.lat * RAD, h: v.h, heading: v.heading * RAD, pitch: v.pitch * RAD }); throwing = null; apply(); viewChanged(); }),
         flyToPoint: when(function (lon, lat, range) { groundAt(lon * RAD, lat * RAD).then(function (g) { flyTo(lon * RAD, lat * RAD, range || 1200, 0, -PI / 2, 4.5, g); }); }),
         flyToBox: when(function (w, s, e, n) { flyToArea(w * RAD, s * RAD, e * RAD, n * RAD); }),
-        // layers: buildings, trees, labels, borders
+        // layers: buildings, trees, labels, borders, heights
         layer: function (name, on) {
             if (!ready) { return; }
             if (name === 'buildings') { city.buildings = on; if (osmTiles) { osmTiles.show = on && !photoreal; } }
             if (name === 'trees') { city.trees = on; }
             if (name === 'labels') { names.show = on; }
             if (name === 'borders' && bordersLayer) { bordersLayer.show = on; }
+            if (name === 'heights') { showHeights(on); }
             scene.requestRender();
+        },
+        heightsStrength: function (v) { // 0 to 1: how much of the photo the height map covers
+            heights.strength = clamp(v, 0, 1);
+            if (heights.layer) { heights.layer.alpha = heights.strength; heights.old.forEach(function (l) { l.alpha = heights.strength; }); scene.requestRender(); }
         },
         google: function (on) {
             if (!ready) { return; }

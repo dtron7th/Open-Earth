@@ -65,10 +65,19 @@
     var layers = store.get('layers', { buildings: true, trees: true, labels: true, borders: true });
     $$('[data-layer]').forEach(function (box) {
         var name = box.dataset.layer;
-        box.checked = layers[name] !== false;
+        box.checked = name === 'heights' ? layers.heights === true : layers[name] !== false; // the height map starts switched off
         box.addEventListener('change', function () { layers[name] = box.checked; store.set('layers', layers); if (E()) { E().layer(name, box.checked); } });
     });
     var setLayer = function (name, on) { var box = $('[data-layer="' + name + '"]'); box.checked = on; box.dispatchEvent(new Event('change')); };
+    // ---- height map: its legend shows while it is on, with the heights that black and white stand for ----
+    var heightsBox = $('.Heights'), strength = $('[data-heights-strength]');
+    var heightsShown = function () { heightsBox.hidden = !$('[data-layer="heights"]').checked; };
+    var setStrength = function (v) { strength.value = v; $('[data-heights="strength"]').textContent = v + '%'; if (E()) { E().heightsStrength(v / 100); } };
+    $('[data-layer="heights"]').addEventListener('change', heightsShown);
+    strength.addEventListener('input', function () { setStrength(+strength.value); store.set('heights', +strength.value); });
+    document.addEventListener('Open_Earth_Heights', function (e) { ['low', 'high'].forEach(function (k) { $('[data-heights="' + k + '"]').textContent = e.detail[k].toLocaleString('en-US') + ' m'; }); });
+    heightsShown();
+    setStrength(store.get('heights', 85));
     var cityButtons = function () {
         var e = E(), has = !!(e && (e.canGoogle ? e.canGoogle() : e.hasGoogle())), google = !!(e && e.isGoogle());
         $('[data-city="scan"]').classList.toggle('On', !google);
@@ -184,7 +193,7 @@
     };
     $$('.Open_Earth_Key_Use, .Open_Earth_Key_Clear').forEach(function (b) { b.addEventListener('click', function () { setTimeout(keyNote, 50); setTimeout(cityButtons, 50); }); });
     $('[data-do="reset-layout"]').addEventListener('click', function () {
-        ['panel', 'side', 'agent', 'layers'].forEach(function (k) { try { localStorage.removeItem('Open_Earth_App_' + k); } catch (e) { /* storage is off */ } });
+        ['panel', 'side', 'agent', 'layers', 'heights'].forEach(function (k) { try { localStorage.removeItem('Open_Earth_App_' + k); } catch (e) { /* storage is off */ } });
         location.reload();
     });
 
@@ -243,6 +252,7 @@
             { name: (layers.trees ? 'Hide' : 'Show') + ' 3D trees', run: function () { setLayer('trees', !layers.trees); } },
             { name: (layers.labels ? 'Hide' : 'Show') + ' place names', run: function () { setLayer('labels', !layers.labels); } },
             { name: (layers.borders ? 'Hide' : 'Show') + ' borders', run: function () { setLayer('borders', !layers.borders); } },
+            { name: (layers.heights ? 'Hide' : 'Show') + ' height map', run: function () { setLayer('heights', !layers.heights); } },
             { name: 'Open places', run: function () { showSide('Places'); } },
             { name: 'Open layers', run: function () { showSide('Layers'); } },
             { name: 'Open scan cities', run: function () { showSide('Scans'); } },
@@ -323,6 +333,8 @@
     document.addEventListener('Open_Earth_Ready', function () {
         var e = E(), frames = 0;
         Object.keys(layers).forEach(function (k) { if (layers[k] === false) { e.layer(k, false); } });
+        setStrength(+strength.value);
+        if (layers.heights === true) { e.layer('heights', true); }
         window.Sozin_Open_Earth.scene.postRender.addEventListener(function () { frames++; });
         setInterval(function () { fpsBox.textContent = frames ? frames + ' fps' : 'idle'; frames = 0; mode(); }, 1000);
         if (!scanList) { fetch('open-earth-scans/index.json').then(function (r) { return r.json(); }).then(function (j) { scanList = j.scans || []; }).catch(function () { scanList = []; }); }
