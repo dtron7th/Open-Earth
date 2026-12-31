@@ -79,7 +79,12 @@
     heightsShown();
     setStrength(store.get('heights', 85));
     var cityButtons = function () {
-        var e = E(), has = !!(e && (e.canGoogle ? e.canGoogle() : e.hasGoogle())), google = !!(e && e.isGoogle());
+        var e = E(), has = !!(e && (e.canGoogle ? e.canGoogle() : e.hasGoogle())), google = !!(e && (e.isGoogle() || e.googleComing()));
+        if (!e || !e.isReady()) { // still starting: show what is about to open
+            var keys = window.OPEN_EARTH_KEYS || {}, last = null;
+            try { last = localStorage.getItem('Open_Earth_City'); } catch (x) { /* storage is off */ }
+            has = !!(keys.google || keys.ion); google = has && last !== 'scan';
+        }
         $('[data-city="scan"]').classList.toggle('On', !google);
         $('[data-city="google"]').classList.toggle('On', google);
         $('[data-city="google"]').disabled = !has;
@@ -194,6 +199,7 @@
     $$('.Open_Earth_Key_Use, .Open_Earth_Key_Clear').forEach(function (b) { b.addEventListener('click', function () { setTimeout(keyNote, 50); setTimeout(cityButtons, 50); }); });
     $('[data-do="reset-layout"]').addEventListener('click', function () {
         ['panel', 'side', 'agent', 'layers', 'heights'].forEach(function (k) { try { localStorage.removeItem('Open_Earth_App_' + k); } catch (e) { /* storage is off */ } });
+        ['Open_Earth_City', 'Open_Earth_Buildings'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage is off */ } }); // back to Google 3D and Detailed
         location.reload();
     });
 
@@ -351,7 +357,7 @@
     };
 
     // ================= building look (Layers) =================
-    var lookMode = function () { try { return localStorage.getItem('Open_Earth_Buildings') === 'detailed' ? 'detailed' : 'gray'; } catch (e) { return 'gray'; } };
+    var lookMode = function () { try { return localStorage.getItem('Open_Earth_Buildings') === 'gray' ? 'gray' : 'detailed'; } catch (e) { return 'detailed'; } };
     $$('[data-look]').forEach(function (b) {
         b.classList.toggle('On', b.dataset.look === lookMode());
         b.addEventListener('click', function () { if (b.dataset.look !== lookMode() && E()) { E().buildings(b.dataset.look); } });

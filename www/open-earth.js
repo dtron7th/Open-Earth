@@ -55,14 +55,18 @@
     var LITE = false;
     try { LITE = localStorage.getItem('Open_Earth_Graphics') === 'lite'; } catch (e) { /* storage is switched off */ }
     var MSAA = MOBILE || LITE ? 1 : 2;
-    // building look (Layers): 'gray' (default) = plain gray 3D buildings from map data, no scans or roof photos;
-    // 'detailed' = photo roofs, drawn walls and the laser-scan cities
-    var GRAY = true;
-    try { GRAY = localStorage.getItem('Open_Earth_Buildings') !== 'detailed'; } catch (e) { /* storage is switched off */ }
+    // building look (Layers): 'gray' = plain gray 3D buildings from map data, no scans or roof photos;
+    // 'detailed' (default) = photo roofs, drawn walls and the laser-scan cities
+    var GRAY = false;
+    try { GRAY = localStorage.getItem('Open_Earth_Buildings') === 'gray'; } catch (e) { /* storage is switched off */ }
 
     var C = null;            // the Cesium library
     var widget = null, scene = null, camera = null;
     var photoreal = null;    // Google's textured 3D tiles while they are showing
+    // Google 3D is the city the app opens with, until Scan city is chosen in Layers (the last choice is kept)
+    var CITY_NAME = 'Open_Earth_City', wantGoogle = true, googleLoading = false;
+    try { wantGoogle = localStorage.getItem(CITY_NAME) !== 'scan'; } catch (e) { /* storage is switched off */ }
+    var chooseCity = function (google) { wantGoogle = google; try { localStorage.setItem(CITY_NAME, google ? 'google' : 'scan'); } catch (e) { /* storage is off */ } };
     var googleTiles = null;  // ...and while they are loaded, showing or not
     var starting = false, ready = false, whenReady = [];
     var PI = Math.PI, RAD = PI / 180, EARTH = 40075016.686, R = 6378137;
@@ -2170,8 +2174,10 @@
         cityWanted = true; labelsFor = -1; viewChanged(); scene.requestRender();
         document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: on, hasGoogle: !!googleTiles } }));
     };
-    viewButton.addEventListener('click', function () { showGoogle(!photoreal); this.blur(); });
+    viewButton.addEventListener('click', function () { chooseCity(!photoreal); showGoogle(!photoreal); this.blur(); });
     var startPhotoreal = function () { // Google's textured 3D tiles
+        googleLoading = true;
+        var tell = function () { document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: !!photoreal, hasGoogle: !!googleTiles } })); };
         if (!GOOGLE_MAPS_KEY && CESIUM_ION_TOKEN) { C.Ion.defaultAccessToken = CESIUM_ION_TOKEN; }
         // Cesium's own limits (up to 2.5 GB of city in memory) are made for PCs: a tablet chokes on them
         var options = tileOptions();
@@ -2182,8 +2188,9 @@
         return go.then(function (tileset) {
             googleTiles = scene.primitives.add(tileset);
             googleTiles.maximumScreenSpaceError = cityDetail();
-            showGoogle(true);
-        });
+            googleLoading = false;
+            showGoogle(wantGoogle); // Scan city may have been chosen while it was loading
+        }).catch(function (error) { googleLoading = false; tell(); throw error; });
     };
     // =====================================================================
     //  OGC 3D TILES: Cesium OSM Buildings (every building on Earth) and your own scans (drone, lidar)
@@ -2280,8 +2287,8 @@
         ready = true;
         apply();
         run();
-        var first = GOOGLE_MAPS_KEY ? startPhotoreal().then(hideMessage, function () {
-            openData(); showMessage('Photoreal 3D did not load - check the key in open-earth.js. Showing open data', 8000);
+        var first = wantGoogle && (GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN) ? startPhotoreal().then(hideMessage, function () {
+            openData(); showMessage('Google 3D did not load. Showing Scan city', 8000);
         }) : Promise.resolve().then(function () { openData(); hideMessage(); });
         first.then(startOsm);
         savedTiles().forEach(function (t) { ownTiles.push(t); loadOwn(t).catch(function () { }); });
@@ -2451,9 +2458,12 @@
         },
         google: function (on) {
             if (!ready) { return; }
+            chooseCity(on);
             if (googleTiles) { showGoogle(on); return; }
+            if (!on || googleLoading) { document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: false, hasGoogle: false } })); return; }
             if (on && (GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN)) { showMessage('Loading Google 3D...'); startPhotoreal().then(hideMessage, function () { showMessage('Google 3D did not load with this token', 6000); }); }
         },
+        googleComing: function () { return googleLoading && wantGoogle; }, // on its way, not showing yet
         canGoogle: function () { return !!(googleTiles || GOOGLE_MAPS_KEY || CESIUM_ION_TOKEN); },
         tiles3d: function () { return !!osmTiles; },
         // your own 3D Tiles scans
