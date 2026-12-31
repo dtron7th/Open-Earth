@@ -1615,11 +1615,13 @@
         found.sort(function (a, b) { return hash(a[0] * 7, a[1] * 13) - hash(b[0] * 7, b[1] * 13); });
         var groups = [[], [], []], low = 1e9, top = -1e9, north = Math.abs(lat / RAD);
         found.forEach(function (t) {
+            if (gone.tree((X + t[0] / 256) / 131072, (Y + t[1] / 256) / 131072)) { return; }
             var id = (X * 256 + t[0]) * 31 ^ (Y * 256 + t[1]), r1 = hash(id, 11), r2 = hash(id, 23), slim = t[3] / t[2] < 0.24, needle = r1 < (north > 52 ? 0.5 : north < 25 ? 0.02 : slim ? 0.22 : 0.07);
             var set = needle ? NEEDLES : r2 < 0.07 && north > 30 ? TURNED : LEAVES, ground = readHeight(tile.grid, (u0 + t[0] / 2048) * 256, (v0 + t[1] / 2048) * 256), h = t[2] * 1.08 + 0.5;
             groups[needle ? 2 : r1 > 0.55 ? 1 : 0].push((t[0] - 128) * metre, (128 - t[1]) * metre, ground - 0.3, h, needle ? Math.min(t[3], h * 0.24) : t[3], r2 * 6.28, set[(hash(id, 41) * set.length) | 0], r1);
             low = Math.min(low, ground); top = Math.max(top, ground + h);
         });
+        if (top < low) { return; } // all of them were cleared away
         spot.grove = city.add(new Grove(groups.map(function (g) { return new Float32Array(g); }), C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromRadians(lon, lat, 0)), low, top));
         scene.requestRender();
     };
@@ -1657,6 +1659,38 @@
 
     // ---- city tiles (about 2 km wide) are cut into 16 cells, and each cell is drawn on its own ----
     var tiles = new Map(), cells = new Map(), buildQueue = [];
+    // ground that was cleared (clear.js): is this building or tree gone? x and y are map numbers from 0 to 1 (web mercator)
+    var gone = { building: function () { return false; }, tree: function () { return false; } }, clipRings = [];
+    var clipTiles = function (tileset) { // cuts the cleared ground out of 3D Tiles (Google 3D, OSM buildings, your own scans)
+        if (!tileset || (!clipRings.length && !tileset.clippingPolygons) || !C.ClippingPolygonCollection.isSupported(scene)) { return; }
+        tileset.clippingPolygons = new C.ClippingPolygonCollection({ polygons: clipRings.map(function (p) { return new C.ClippingPolygon({ positions: C.Cartesian3.fromRadiansArray(p) }); }), enabled: clipRings.length > 0 });
+    };
+    var footprints = function (b) { // the mapped buildings in a piece of ground [x0, y0, x1, y1]: outline, middle and height
+        var jobs = [], n = 16384;
+        for (var X = Math.floor(b[0] * n); X <= b[2] * n; X++) { for (var Y = Math.floor(b[1] * n); Y <= b[3] * n; Y++) {
+            (function (X, Y) { jobs.push(loadBuildings(X, Y).then(function (d) {
+                if (!d.building) { return []; }
+                var k = 1 / d.building.extent, out = [];
+                d.building.features.forEach(function (f) {
+                    if (f.type !== 3 || f.props.is_underground) { return; }
+                    polygons(f).forEach(function (rings) {
+                        var r = rings[0], sx = 0, sy = 0, m = r.length / 2, ring = [];
+                        for (var i = 0; i < r.length; i += 2) { sx += r[i]; sy += r[i + 1]; ring.push((X + r[i] * k) / n, (Y + r[i + 1] * k) / n); }
+                        sx = sx / m * k; sy = sy / m * k;
+                        if (sx < 0 || sy < 0 || sx >= 1 || sy >= 1) { return; } // belongs to the next tile
+                        out.push({ ring: ring, x: (X + sx) / n, y: (Y + sy) / n, h: f.props.height || f.props.render_height || 0, name: f.props['@name'] || f.props.name || '', kind: f.props['class'] || f.props.subtype || '' });
+                    });
+                });
+                return out;
+            })); })(X, Y);
+        } }
+        return Promise.all(jobs).then(function (l) { return [].concat.apply([], l); });
+    };
+    var redrawGround = function (b) { // build the houses and trees of this piece of ground again
+        Array.from(cells.entries()).forEach(function (c) { var X = c[1].X / 65536, Y = c[1].Y / 65536, s = 1 / 65536; if (X < b[2] + s && X + 2 * s > b[0] && Y < b[3] + s && Y + 2 * s > b[1]) { dropCell(c[0], c[1]); } });
+        groves.forEach(function (g, key) { var s = 1 / 131072; if (g.X * s < b[2] && (g.X + 1) * s > b[0] && g.Y * s < b[3] && (g.Y + 1) * s > b[1]) { if (g.grove) { city.remove(g.grove); } groves.delete(key); } });
+        cityWanted = true; viewChanged(); scene.requestRender();
+    };
     var polygons = function (feature) { // splits a feature into outer ring + holes
         var out = [], sign = 0;
         feature.lines.forEach(function (ring) {
@@ -1736,6 +1770,7 @@
         var matrix = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromRadians(lon, lat, 0)), ground = function (u, v) { return readHeight(tile.grid, u * 256, v * 256); };
         var m = new Mesh(), list = tile.cells[cell.x + ',' + cell.y] || [];
         list.forEach(function (f, index) {
+            if (gone.building(((cell.X >> 2) + f.x) / 16384, ((cell.Y >> 2) + f.y) / 16384)) { return; }
             var scan = GRAY ? null : scans.byId.get(f.p.id), seed = hash((cell.X + f.x * 1e5) | 0, (cell.Y + f.y * 1e5) | 0);
             if (scan && scan.p) {
                 if (!cell.level && scan.h < 9) { return; }
@@ -2214,7 +2249,7 @@
         var go = GOOGLE_MAPS_KEY ? C.createGooglePhotorealistic3DTileset({ key: GOOGLE_MAPS_KEY, onlyUsingWithGoogleGeocoder: true }, options)
             : C.Cesium3DTileset.fromIonAssetId(2275207, options);
         return go.then(function (tileset) {
-            googleTiles = scene.primitives.add(tileset);
+            googleTiles = scene.primitives.add(tileset); clipTiles(tileset);
             googleTiles.maximumScreenSpaceError = cityDetail();
             googleLoading = false;
             showGoogle(wantGoogle); // Scan city may have been chosen while it was loading
@@ -2254,7 +2289,7 @@
         return C.Cesium3DTileset.fromIonAssetId(96188, tileOptions()).then(function (tileset) {
             tileset.style = new C.Cesium3DTileStyle({ color: 'color("#d4d6da")' });
             tileset.show = !photoreal && city.buildings !== false;
-            osmTiles = scene.primitives.add(tileset);
+            osmTiles = scene.primitives.add(tileset); clipTiles(tileset);
             shiftTiles(true); cityWanted = true; scene.requestRender();
             document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: !!photoreal, hasGoogle: !!googleTiles } }));
         }, function (error) { console.warn('Open Earth: 3D Tiles buildings', error); showMessage('3D Tiles buildings did not load - check the Cesium ion token. Showing gray map buildings', 7000); });
@@ -2266,7 +2301,7 @@
     var loadOwn = function (t) {
         var go = /^\d+$/.test(t.url) ? C.Cesium3DTileset.fromIonAssetId(+t.url, tileOptions()) : C.Cesium3DTileset.fromUrl(t.url, tileOptions());
         return go.then(function (tileset) {
-            t.tileset = scene.primitives.add(tileset); t.failed = false;
+            t.tileset = scene.primitives.add(tileset); t.failed = false; clipTiles(tileset);
             if (tilesShift) { tileset.modelMatrix = tilesShift; } else { shiftTiles(true); }
             scene.requestRender(); return t;
         }, function (error) { t.failed = true; console.warn('Open Earth: 3D Tiles', t.url, error); throw error; });
@@ -2324,10 +2359,14 @@
         savedTiles().forEach(function (t) { ownTiles.push(t); loadOwn(t).catch(function () { }); });
         first.then(function () { scene.requestRender(); viewChanged(); whenReady.splice(0).forEach(function (fn) { fn(); }); });
         window.Sozin_Open_Earth = { scene: scene, pose: pose, apply: apply, flyTo: flyTo, cells: cells, tiles: tiles, groves: groves,
-            tools: { // for fields.js
+            tools: { // for fields.js and clear.js
                 scene: scene, box: box, pose: pose, photoTile: photoTile, mapTile: mapTile, say: showMessage, hush: hideMessage,
                 above: function () { return pose.h - (surfaceHeight(pose.lon, pose.lat) || 0); }, isGoogle: function () { return !!photoreal; },
-                groundUnder: groundUnder, groundHeight: function (lon, lat) { return photoreal ? softGround(lon, lat) : scene.globe.getHeight(new C.Cartographic(lon, lat)); }
+                groundUnder: groundUnder, groundHeight: function (lon, lat) { return photoreal ? softGround(lon, lat) : scene.globe.getHeight(new C.Cartographic(lon, lat)); },
+                // for clear.js
+                photo: scene.imageryLayers.get(0), footprints: footprints, redraw: redrawGround, gone: gone,
+                cityHeight: function (lon, lat) { try { return photoreal ? photoreal.getHeight(new C.Cartographic(lon, lat), scene) : undefined; } catch (e) { return undefined; } },
+                clip: function (rings) { clipRings = rings; [googleTiles, osmTiles].concat(ownTiles.map(function (t) { return t.tileset; })).forEach(clipTiles); scene.requestRender(); }
             } };
         document.dispatchEvent(new CustomEvent('Open_Earth_Ready'));
     };

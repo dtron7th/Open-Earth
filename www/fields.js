@@ -534,6 +534,7 @@
     //  THE BUTTON AND THE PROPERTIES WINDOW
     // =====================================================================
     var show = function () {
+        document.dispatchEvent(new CustomEvent('Open_Earth_Picked')); // clear.js and price.js look at what is selected
         empty.hidden = !!picks.length; body.hidden = !picks.length;
         empty.querySelector('p').textContent = on ? 'Tap a field on the map to trace it. Shift + click selects more fields.' : 'Press the Fields button on the map, then tap a field.';
         if (!picks.length) { return; }
@@ -863,6 +864,9 @@
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; O.scene.postRender.addEventListener(movePins); O.scene.postRender.addEventListener(moveCorners); });
     // switching between the scan city and Google 3D takes the highlights along
     document.addEventListener('Open_Earth_View', function () { if (!O) { return; } Object.keys(pinEls).forEach(function (id) { pinEls[id].heightAt = 0; }); corners.forEach(function (c) { c.heightAt = 0; }); draw(); });
-    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, closeMenu: function () { var was = !menu.hidden; closeMenu(); return was; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; } };
+    window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, closeMenu: function () { var was = !menu.hidden; closeMenu(); return was; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; }, inside: inside, shared: shared, measure: measure, choose: choose,
+        areas: function () { // the selected areas, each with its pin, name and shape
+            return sets.map(function (set) { var m = set.length > 1 && merged[set.key]; return { id: set.pin.id, name: pinName(set.pin), x: set.pin.x, y: set.pin.y, shapes: m ? [m] : set }; });
+        } };
     show();
 })();

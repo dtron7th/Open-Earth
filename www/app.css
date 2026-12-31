@@ -231,8 +231,8 @@ svg.Fill { stroke: none; }
 /* ---------- Properties window: the top half of the right panel ---------- */
 .Agent_Head { flex: none; }
 .Agent_Head_Second { border-top: 1px solid var(--line); }
-.Properties { flex: 1.4 1 0; min-height: 210px; overflow-y: auto; }
-.Agent .Agent_Body { flex: 1 1 0; min-height: 0; }
+.Properties { flex: 0 1 auto; min-height: 170px; overflow-y: auto; }
+.Agent .Agent_Body { flex: 1 1 110px; min-height: 60px; padding: 8px 20px; align-items: safe center; }
 .Properties_Empty { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; color: var(--dim); line-height: 1.5; }
 .Properties_Empty p { margin: 0; }
 .Properties_Body { padding: 14px 12px 18px; }
@@ -293,7 +293,71 @@ svg.Fill { stroke: none; }
 .Status_Mode { color: #fff; background: var(--accent); border-radius: 4px; margin-right: 4px; line-height: 20px; }
 .Status_Fill { flex: 1; }
 .Open_Earth_Status { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); padding: 0 8px; }
-.Bar_Status [data-status="net"].Off { color: #ff8a80; }
+.Status_Button { flex: none; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 8px; border: none; border-radius: 4px; background: none; color: var(--text); }
+.Status_Button:hover { background: var(--hover); color: var(--bright); }
+.Status_Button svg { width: 15px; height: 15px; }
+.Usage_Button.High { color: #f5a524; }
+.Usage_Button.Full { color: #ff5a52; }
+.Net_Light i { width: 8px; height: 8px; border-radius: 50%; background: #34c759; }
+.Net_Light.Off i { background: #ff453a; }
+.Net_Light.Off { color: #ff8a80; }
+
+/* ---------- AI actions: the buttons under "AI Builder" (clear.js, price.js) ---------- */
+.AI_Actions { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 4px; }
+.AI_Actions button { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--bright); text-align: left; }
+.AI_Actions button:hover { background: var(--hover); }
+.AI_Actions button svg { width: 18px; height: 18px; color: #6ea8ff; }
+.AI_Actions button.Dim { color: var(--dim); }
+.AI_Actions button.Dim svg { color: var(--dim); }
+.AI_Actions button.Back svg { color: #f5a524; }
+.AI_Actions button.Busy svg { animation: Fields_Busy .7s ease-in-out infinite alternate; }
+
+/* ---------- Estimated price panel (price.js) ---------- */
+.Price { line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.Price p { margin: 0 0 10px; }
+.Price .Dim, .Price small { color: var(--dim); font-size: 12px; }
+.Price a { color: #4aa3ff; overflow-wrap: anywhere; }
+.Price_Card { margin: 0 0 12px; padding: 12px; border-radius: 8px; background: var(--raised); }
+.Price_Card h3 { margin: 0; color: var(--bright); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.Price_Sum { margin: 10px 0 0; color: var(--bright); font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.Price_Range { margin-bottom: 10px; color: var(--text); font-variant-numeric: tabular-nums; }
+.Price_Facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 10px; font-size: 12px; }
+.Price_Facts dt { color: var(--dim); }
+.Price_Facts dd { margin: 0; text-align: right; color: var(--bright); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.Price_Card h4 { margin: 12px 0 4px; color: var(--text); font-size: 12px; font-weight: 600; }
+.Price_Comp { padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.Price_Comp b { float: right; margin-left: 10px; color: var(--bright); font-weight: 600; }
+.Price_Row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.Small_Button { min-height: 34px; padding: 0 12px; border: none; border-radius: 6px; background: var(--hover); color: var(--bright); }
+.Small_Button.Main_Button { background: var(--accent); color: #fff; font-weight: 600; }
+.Price_Error { color: #ff8a80; }
+.Price_Busy::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); animation: Fields_Busy .7s ease-in-out infinite alternate; }
+
+/* ---------- Pro key and AI usage window (ai.js), laid out like Xuan CAD's ---------- */
+.Key_Form p { margin: 0 0 10px; color: var(--text); font-size: 12px; line-height: 1.5; }
+.Key_Form .Key_Say { margin: 8px 0 0; color: var(--dim); }
+.Key_Form .Key_Say:empty { display: none; }
+.Key_Form .Key_Say.Bad { color: #ff8a80; }
+.Key_Row { display: flex; gap: 8px; }
+.Key_Input { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--bright); outline: none; font-family: ui-monospace, Consolas, monospace; text-transform: uppercase; user-select: text; -webkit-user-select: text; }
+.Key_Input:focus { border-color: var(--accent); }
+.Usage { position: fixed; inset: 0; z-index: 49; display: flex; align-items: center; justify-content: center; background: #0009; }
+.Usage_Box { width: min(560px, calc(100vw / var(--z) - 30px)); max-height: calc(100vh / var(--z) - 30px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: #252526; box-shadow: 0 20px 60px #000c; }
+.Usage_Head, .Usage_Foot { display: flex; align-items: center; justify-content: space-between; }
+.Usage_Head h3 { margin: 0; color: var(--bright); font-size: 16px; }
+.Usage_Box h4 { margin: 0; color: var(--bright); font-size: 13px; font-weight: 600; }
+.Usage_Row { display: grid; grid-template-columns: 170px 1fr 70px; align-items: center; gap: 14px; }
+.Usage_Label { display: flex; flex-direction: column; gap: 2px; }
+.Usage_Label b { font-weight: 500; }
+.Usage_Reset, .Usage_Pct, .Usage_Foot, .Usage_Note { color: var(--dim); font-size: 12px; }
+.Usage_Pct { text-align: right; white-space: nowrap; }
+.Usage_Bar { height: 8px; border-radius: 4px; background: #3a3a3a; overflow: hidden; }
+.Usage_Bar span { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--accent); transition: width .3s; }
+.Usage_Row.High .Usage_Bar span { background: #f5a524; }
+.Usage_Row.Full .Usage_Bar span { background: #ff5a52; }
+.Usage_Line { height: 1px; background: var(--line); }
+.Usage_Note { margin: 0; line-height: 1.5; }
+@media (max-width: 560px) { .Usage_Row { grid-template-columns: 1fr auto; } .Usage_Bar { grid-column: 1 / -1; grid-row: 2; } }
 
 /* ---------- narrow screens (tablet held upright, phones): panels float over the map ---------- */
 @media (max-width: 1000px) {
@@ -306,7 +370,7 @@ svg.Fill { stroke: none; }
     .Bar_Title { gap: 6px; }
     .Bar_Title_Left, .Bar_Title_Right { flex: none; }
     .Command { min-width: 0; flex: 1 1 auto; }
-    .Status_Item[data-status="net"] { display: none; }
+    .Usage_Button span { display: none; }
 }
 
 /* ---------- update window ---------- */

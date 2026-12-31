@@ -44,7 +44,7 @@
         store.set('agent', !agent.hidden);
         $('.Bar_Title [data-toggle="agent"]').classList.toggle('On', !agent.hidden);
     };
-    window.Open_Earth_Shell = { showRight: function () { if (agent.hidden) { toggleAgent(true); } } }; // fields.js opens Properties when a field is picked
+    window.Open_Earth_Shell = { showPanel: function (name) { showSide(name); }, showRight: function () { if (agent.hidden) { toggleAgent(true); } } }; // fields.js opens Properties when a field is picked
     var showPage = function (name) {
         $$('.Activity_Button[data-page]').forEach(function (b) { b.classList.toggle('On', b.dataset.page === name); });
         $('.Open_Earth_Tab_World').classList.toggle('Open_Earth_Tab_Active', name === 'World');
@@ -262,6 +262,11 @@
             { name: 'Open places', run: function () { showSide('Places'); } },
             { name: 'Open layers', run: function () { showSide('Layers'); } },
             { name: 'Open scan cities', run: function () { showSide('Scans'); } },
+            { name: 'Clear selected area', run: function () { window.Open_Earth_Clear.area(); } },
+            { name: 'Clear building in selected area', run: function () { window.Open_Earth_Clear.building(); } },
+            { name: 'Get estimated price for property', run: function () { window.Open_Earth_Price.get(); } },
+            { name: 'Open estimated price', run: function () { showSide('Price'); } },
+            { name: 'AI usage', run: function () { window.Open_Earth_AI.open(); } },
             { name: 'Open controls', run: function () { showSide('Controls'); } },
             { name: 'Open settings', run: function () { showSide('Settings'); } },
             { name: 'Increase UI scale (' + uiScale() + '%)', hint: 'Ctrl +', run: function () { setScale(uiScale() + 10); } },
@@ -334,8 +339,23 @@
         modeBox.textContent = e.isGoogle() ? 'Google 3D' : e.tiles3d && e.tiles3d() ? '3D Tiles' : lookMode() === 'detailed' && inScan(e.view()) ? 'Scan city' : 'Open data';
     };
     var modeSoon = function () { clearTimeout(modeTimer); modeTimer = setTimeout(mode, 150); };
-    var net = function () { netBox.textContent = navigator.onLine ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !navigator.onLine); };
-    window.addEventListener('online', net); window.addEventListener('offline', net); net();
+    // green dot = the internet answers, red dot = it does not. Being on Wi-Fi is not enough, so a tiny test page is asked every 30 seconds
+    var netTimer = null, netRun = 0;
+    var netShow = function (on) {
+        netBox.lastElementChild.textContent = on ? 'Online' : 'Offline'; netBox.classList.toggle('Off', !on);
+        netBox.title = on ? 'Open Earth is connected to the internet' : 'No internet connection. Tap to check again';
+    };
+    var net = function () {
+        clearTimeout(netTimer); netTimer = setTimeout(net, 30000);
+        if (!navigator.onLine) { netRun++; netShow(false); return; }
+        if (document.hidden) { return; }
+        var mine = ++netRun, stop = new AbortController(), late = setTimeout(function () { stop.abort(); }, 8000);
+        fetch('https://www.gstatic.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: stop.signal }).then(function () { return true; }, function () { return false; })
+            .then(function (on) { clearTimeout(late); if (mine === netRun) { netShow(on); if (!on) { clearTimeout(netTimer); netTimer = setTimeout(net, 5000); } } });
+    };
+    window.addEventListener('online', net); window.addEventListener('offline', net); netShow(navigator.onLine); net();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { net(); } });
+    netBox.addEventListener('click', function () { net(); this.blur(); });
     document.addEventListener('Open_Earth_Ready', function () {
         var e = E();
         Object.keys(layers).forEach(function (k) { if (layers[k] === false) { e.layer(k, false); } });
@@ -348,6 +368,7 @@
 
     // ================= Android back button (used by updater.js) =================
     window.__openEarthBack = function () {
+        if (window.Open_Earth_AI.close()) { return true; }
         if (window.Open_Earth_Fields.closeMenu()) { return true; }
         if (!listBox.hidden) { closeList(); input.blur(); return true; }
         if (!agent.hidden) { toggleAgent(false); return true; }
