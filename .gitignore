@@ -1,6 +1,7 @@
 node_modules/
 # made by "npm run cesium" during the build
 www/cesium/
+www/ort/
 android/app/build/
 android/build/
 android/.gradle/

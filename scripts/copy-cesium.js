@@ -7,6 +7,10 @@ const from = path.join(__dirname, '..', 'node_modules', 'cesium', 'Build', 'Cesi
 const to = path.join(__dirname, '..', 'www', 'cesium');
 fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(from, to, { recursive: true });
+// the runtime of the field tracing model (www/fields-ai.js)
+const ortFrom = path.join(__dirname, '..', 'node_modules', 'onnxruntime-web', 'dist'), ortTo = path.join(__dirname, '..', 'www', 'ort');
+fs.mkdirSync(ortTo, { recursive: true });
+for (const file of ['ort.wasm.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) { fs.copyFileSync(path.join(ortFrom, file), path.join(ortTo, file)); }
 const keys = { google: process.env.OPEN_EARTH_GOOGLE_MAPS_KEY || '', ion: process.env.OPEN_EARTH_CESIUM_TOKEN || '' };
 let text = "window.OPEN_EARTH_CESIUM = 'cesium/';\n";
 if (keys.google || keys.ion) { text += 'window.OPEN_EARTH_KEYS = ' + JSON.stringify(keys) + ';\n'; }

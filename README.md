@@ -5,6 +5,7 @@ Download: https://sozin-x.com/open-earth.html
 
 ## How it is made
 - `www/` is the app itself (the same Earth engine that ran on sozin-x.com, with a tablet layout like Devin Desktop).
+- `www/fields-ai.js` and `www/models/`: the AI model that traces a field when you tap it. It runs on the tablet itself.
 - `android/` is the Android shell (Capacitor). App id: `com.sozinx.openearth`.
 - Every push is built by GitHub Actions (`.github/workflows/open-earth-apk.yml`; the copy in `github-workflow/` is there because the file has to be moved into `.github/workflows/` once, which `Set GitHub Secrets.bat` does):
   - **OpenEarth-apk**: an APK to install straight away for testing.
