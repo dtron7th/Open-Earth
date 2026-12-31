@@ -491,7 +491,7 @@
     var zoomLeft = 0, zoomSpot = null;      // zoom still to be played out
     var drag = null, throwing = null;       // mouse drag, and the glide after letting go
     var turnTo = null;                      // smooth turn to a heading and tilt
-    var flying = false;
+    var flying = false, flyEnd = null;      // flyEnd: where the flight will stop
     var fingers = new Map(), pinch = null;
     var cursor = null, lastRight = null;
 
@@ -528,6 +528,7 @@
         var T = C.Cartesian3.fromRadians(lon, lat, ground || 0), f = frame(lon, lat), flat = mix(f.n, Math.cos(heading), f.e, Math.sin(heading));
         var pos = mix(T, 1, flat, -range * Math.cos(pitch), f.u, -range * Math.sin(pitch));
         flying = true;
+        flyEnd = { heading: heading, pitch: pitch }; poseFrom(flyEnd, pos); viewChanged();
         camera.flyTo({
             destination: pos, orientation: { heading: heading, pitch: pitch, roll: 0 }, duration: seconds,
             complete: function () { flying = false; readCamera(); apply(); }
@@ -820,7 +821,32 @@
 
     // ---- read-out, compass, 2D / 3D button ----
     var movedAt = 0, statusAt = 0, statusWanted = false;
-    var viewChanged = function () { movedAt = performance.now(); statusWanted = true; };
+    var viewChanged = function () { movedAt = performance.now(); statusWanted = true; if (!keepTimer) { keepTimer = setTimeout(keepView, 500); } };
+
+    // ---- the last view: Open Earth opens again where it was closed ----
+    // It is saved while you move (at most twice a second) and when the app goes to the background, because Android
+    // can close an app without telling it.
+    var VIEW_NAME = 'Open_Earth_Last_View', TRY_NAME = 'Open_Earth_Last_View_Try', keepTimer = 0, graphicsLost = false;
+    var keepView = function () {
+        clearTimeout(keepTimer); keepTimer = 0;
+        var p = flying && flyEnd ? flyEnd : pose; // closed during a flight: open where it was going
+        if (!ready || !poseOk(p)) { return; }
+        try { localStorage.setItem(VIEW_NAME, JSON.stringify({ lon: p.lon / RAD, lat: p.lat / RAD, h: p.h, heading: p.heading / RAD, pitch: p.pitch / RAD })); } catch (e) { /* storage is off */ }
+    };
+    var viewWorks = function () { if (!graphicsLost) { try { localStorage.removeItem(TRY_NAME); } catch (e) { /* storage is off */ } } };
+    var restoreView = function () {
+        var v = null, tries = 0;
+        try { v = JSON.parse(localStorage.getItem(VIEW_NAME)); tries = +localStorage.getItem(TRY_NAME) || 0; localStorage.removeItem(TRY_NAME); } catch (e) { /* nothing saved */ }
+        if (!v || ![v.lon, v.lat, v.h, v.heading, v.pitch].every(function (n) { return typeof n === 'number' && isFinite(n); })) { return; }
+        pose.lon = v.lon * RAD; pose.lat = v.lat * RAD;
+        if (tries > 1) { return; } // the last two starts stopped while loading this view: open above the same place, from space
+        pose.h = v.h; pose.heading = v.heading * RAD; pose.pitch = v.pitch * RAD;
+        try { localStorage.setItem(TRY_NAME, tries + 1); } catch (e) { /* storage is off */ }
+        setTimeout(viewWorks, 20000);
+    };
+    var leaving = function () { if (ready) { keepView(); viewWorks(); } };
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { leaving(); } });
+    window.addEventListener('pagehide', leaving);
     var statusSoon = function () { statusWanted = true; };
     var degrees = function (v, a, b) { return Math.abs(v / RAD).toFixed(4) + '\u00b0 ' + (v >= 0 ? a : b); };
     var metres = function (m) {
@@ -2270,7 +2296,8 @@
         // if the graphics chip gives up (out of memory), restart in lite graphics instead of showing a dead picture
         widget.canvas.addEventListener('webglcontextlost', function (e) {
             e.preventDefault();
-            try { localStorage.setItem('Open_Earth_Graphics', 'lite'); sessionStorage.setItem('Open_Earth_Restarted', '1'); } catch (x) { /* storage is off */ }
+            graphicsLost = LITE; // even lite graphics could not show this view: the next start opens from space
+            try { if (LITE) { localStorage.setItem('Open_Earth_Last_View_Try', 2); } localStorage.setItem('Open_Earth_Graphics', 'lite'); sessionStorage.setItem('Open_Earth_Restarted', '1'); } catch (x) { /* storage is off */ }
             location.reload();
         });
         camera.frustum.near = 0.5;
@@ -2286,6 +2313,7 @@
         credit('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, OpenFreeMap, OpenMapTiles');
         scene.renderError.addEventListener(function (s, error) { showMessage('The 3D Earth stopped: ' + (error && error.message || error)); });
         pose.h = spaceRange() - R;
+        restoreView();
         ready = true;
         apply();
         run();
