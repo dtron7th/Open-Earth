@@ -2333,8 +2333,11 @@
             creditContainer: credits, creditViewport: box, requestRenderMode: true, maximumRenderTimeChange: Infinity, scene3DOnly: true, orderIndependentTranslucency: false, msaaSamples: MSAA, showRenderLoopErrors: false
         });
         scene = widget.scene; camera = scene.camera;
-        scene.screenSpaceCameraController.enableInputs = false;
-        scene.screenSpaceCameraController.enableCollisionDetection = false;
+        // Cesium's own mouse and touch controls stay off for good: Open Earth has its own. enableInputs alone is not enough, because
+        // Cesium turns it back on after every flight (Go there, search). Then both moved the camera, and Cesium's glide kept the Earth spinning.
+        var theirs = scene.screenSpaceCameraController;
+        ['enableTranslate', 'enableZoom', 'enableRotate', 'enableTilt', 'enableLook', 'enableCollisionDetection'].forEach(function (name) { theirs[name] = false; });
+        Object.defineProperty(theirs, 'enableInputs', { get: function () { return false; }, set: function () { /* stays off */ } });
         scene.globe.depthTestAgainstTerrain = true;
         scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2c');
         scene.globe.tileCacheSize = LITE ? 80 : MOBILE ? 150 : 300;
