@@ -2,7 +2,7 @@
    After Clear selected area or Clear building in selected area (clear.js) the AI estimates what a contractor charges for that work. The price goes
    under the bought area in the buy history (buy.js), with the money sound and the rising price. Like buying, nothing is really charged.
    A price belongs to the cleared places it was made for: put them back (or undo) and it leaves the history and the report, clear them again and
-   it returns without asking the AI again. The project report adds up the bought areas and the clearing. Kept on this tablet. */
+   it returns without asking the AI again. The project report adds up the bought areas, the clearing and the new buildings (project.js). Kept on this tablet. */
 (function () {
     'use strict';
     var NAME = 'Open_Earth_Costs', EARTH = 40075016.686, F = window.Open_Earth_Fields, AI = window.Open_Earth_AI, L = window.Open_Earth_Clear, B = window.Open_Earth_Buy, el = AI.el;
@@ -37,6 +37,7 @@
         });
         return out;
     };
+    var built = function (b) { return window.Open_Earth_Project ? window.Open_Earth_Project.builtOn(b) : null; }; // the new building on a bought area (project.js)
     var refresh = function () { P().draw(); if (reportOpen && reportOpen.isConnected) { if (B.list().length) { report(); } else { B.close(); } } };
 
     // ================= the price =================
@@ -90,7 +91,13 @@
             else if (w.busy) { var s = el('small', 'Price_Busy', 'Getting the price\u2026'); s.setAttribute('role', 'status'); t.appendChild(s); }
             else { t.appendChild(el('small', '', w.error || 'No price yet')); r.appendChild(B.act('Get price', 'Small_Button', function () { getPrice(w); })); }
             return r;
-        });
+        }).concat([built(b)].filter(Boolean).map(function (n) {
+            var r = el('div', 'Cost_Row'), t = el('div'); t.appendChild(el('span', '', 'New building')); r.appendChild(t);
+            if (n.busy) { var s = el('small', 'Price_Busy', 'Getting the price\u2026'); s.setAttribute('role', 'status'); t.appendChild(s); }
+            else if (n.cost) { t.appendChild(el('small', '', n.name + ' \u00b7 ' + new Date(n.cost.at).toLocaleDateString())); r.appendChild(el('span', 'Buy_Cost', P().money(n.cost.price, n.cost.currency))); }
+            else { t.appendChild(el('small', '', n.name + ' \u00b7 ' + (n.changed ? 'changed after its last price' : 'no price yet'))); r.appendChild(B.act('Get price', 'Small_Button', function () { window.Open_Earth_Project.open(n.project); })); }
+            return r;
+        }));
     };
 
     // ================= the project report =================
@@ -98,33 +105,35 @@
     // takes a bought area with its work out of the history and gives the money back. What was cleared there comes back too: the land is no longer bought
     var refund = function (b) {
         if (B.list().indexOf(b) < 0) { return; }
-        var name = B.nameOf(b), back = sum([b].concat(work().filter(function (w) { return w.b === b && w.cost; }).map(function (w) { return w.cost; }))), items = L.list().filter(function (c) { return homeOf(c) === b; }), edit = 'Clear project';
+        var name = B.nameOf(b), home = built(b), back = sum([b].concat(home && home.cost ? [home.cost] : [], work().filter(function (w) { return w.b === b && w.cost; }).map(function (w) { return w.cost; }))), items = L.list().filter(function (c) { return homeOf(c) === b; }), edit = 'Clear project';
         if (items.length) { L.restore(items, edit); }
         B.remove(b, edit); if (items.length) { window.Open_Earth_History.join(); } // one step for undo
         var t = name + ' is cleared. ' + back + ' refunded';
         if (B.list().length) { report(t); } else { B.close(); } say(t, 5000);
     };
     var report = function (told) {
-        var all = work(), priced = all.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }), open = all.filter(function (w) { return !w.cost; }), areas = B.list(), lines = [], body = el('div', 'Report');
+        var all = work(), priced = all.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }), open = all.filter(function (w) { return !w.cost; }), areas = B.list(), homes = areas.map(built).filter(Boolean), newly = homes.filter(function (n) { return n.cost; }).map(function (n) { return n.cost; }), wait = homes.filter(function (n) { return !n.cost; }), lines = [], body = el('div', 'Report');
         var line = function (to, name, value, small, cls) { var r = el('div', 'Report_Line' + (cls ? ' ' + cls : '')), t = el('div'); t.appendChild(el('span', '', name)); if (small) { t.appendChild(el('small', '', small)); } r.appendChild(t); r.appendChild(el('b', '', value)); to.appendChild(r); lines.push(name + ': ' + value + (small ? ' (' + small + ')' : '')); };
-        lines.push('Open Earth project report, ' + new Date().toLocaleDateString(), 'Estimated cost of the project: ' + sum(areas.concat(priced)) + (open.length ? ' (not complete)' : ''), '');
+        lines.push('Open Earth project report, ' + new Date().toLocaleDateString(), 'Estimated cost of the project: ' + sum(areas.concat(priced, newly)) + (open.length || wait.length ? ' (not complete)' : ''), '');
         areas.forEach(function (b) {
-            var box = el('div', 'Report_Area'), mine = all.filter(function (w) { return w.b === b; }); var head = el('div', 'Report_Head'), gone = B.act('Clear', 'Small_Button', function () { refund(b); }); gone.title = 'Clear from the history and refund'; gone.setAttribute('aria-label', 'Clear ' + B.nameOf(b) + ' and refund'); head.appendChild(el('h4', '', B.nameOf(b))); head.appendChild(gone); box.appendChild(head); if (b.address) { box.appendChild(el('small', '', b.address)); } lines.push(B.nameOf(b) + (b.address ? ', ' + b.address : ''));
+            var box = el('div', 'Report_Area'), mine = all.filter(function (w) { return w.b === b; }), home = homes.filter(function (n) { return n.b === b; })[0]; var head = el('div', 'Report_Head'), gone = B.act('Clear', 'Small_Button', function () { refund(b); }); gone.title = 'Clear from the history and refund'; gone.setAttribute('aria-label', 'Clear ' + B.nameOf(b) + ' and refund'); head.appendChild(el('h4', '', B.nameOf(b))); head.appendChild(gone); box.appendChild(head); if (b.address) { box.appendChild(el('small', '', b.address)); } lines.push(B.nameOf(b) + (b.address ? ', ' + b.address : ''));
             line(box, 'Area bought', P().money(b.price, b.currency), P().acres(b.m2));
             mine.forEach(function (w) { var c = w.cost; line(box, words[w.kind], c ? P().money(c.price, c.currency) : w.busy ? 'Getting the price\u2026' : 'No price yet', c ? P().money(c.low, c.currency) + ' to ' + P().money(c.high, c.currency) : ''); });
-            if (mine.length) { line(box, 'Together', sum([b].concat(mine.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }))), '', 'Sum'); }
+            if (home) { var n = home.cost, m = function (v) { return P().money(P().round(v), n.currency); }; line(box, 'New building', n ? P().money(n.price, n.currency) : home.busy ? 'Getting the price\u2026' : 'No price yet', home.name + (n ? ', ' + m(n.low) + ' to ' + m(n.high) + '. Materials ' + P().money(n.materials, n.currency) + ', labor and other costs ' + P().money(n.other, n.currency) : home.changed ? ', changed after its last price' : '')); }
+            if (mine.length || home) { line(box, 'Together', sum([b].concat(home && home.cost ? [home.cost] : [], mine.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }))), '', 'Sum'); }
             body.appendChild(box); lines.push('');
         });
-        var end = el('div', 'Report_Area Report_End'); line(end, 'Areas bought', sum(areas)); line(end, 'Clearing and removing buildings', sum(priced)); line(end, 'Total', sum(areas.concat(priced)), '', 'Sum'); body.appendChild(end);
-        var note = 'AI estimates, not quotes from a contractor. New buildings are not included.'; lines.push('', note);
+        var end = el('div', 'Report_Area Report_End'); line(end, 'Areas bought', sum(areas)); line(end, 'Clearing and removing buildings', sum(priced)); if (homes.length) { line(end, homes.length > 1 ? 'New buildings' : 'New building', sum(newly)); } line(end, 'Total', sum(areas.concat(priced, newly)), '', 'Sum'); body.appendChild(end);
+        var note = 'AI estimates, not quotes from a contractor.'; lines.push('', note);
         var copy = B.act('Copy report', 'Update_Now', function () {
             var ok = function () { copy.textContent = 'Copied'; }, old = function () { var t = el('textarea'); t.value = lines.join('\n'); copy.parentNode.appendChild(t); t.select(); var did = false; try { did = document.execCommand('copy'); } catch (e) { /* not allowed */ } t.remove(); copy.textContent = did ? 'Copied' : 'Could not copy'; };
             if (navigator.clipboard) { navigator.clipboard.writeText(lines.join('\n')).then(ok, old); } else { old(); }
         });
         var top = reportOpen && reportOpen.isConnected ? reportOpen.scrollTop : 0;
         var news = told ? el('p', 'Report_Told', told) : null; if (news) { news.setAttribute('role', 'status'); }
-        reportOpen = B.page('Project report', [news, el('small', 'Report_Name', 'Estimated cost of the project'), el('div', 'Buy_Sum', sum(areas.concat(priced))),
-            open.length ? el('p', 'Report_Open', open.some(function (w) { return !w.busy; }) ? 'The total is not complete: some work has no price yet. Press Get price in the buy history.' : 'The total is not complete yet: the AI is still getting a price.') : null, body, el('p', 'Buy_Note', note)], [B.act('Close', '', B.close), copy]);
+        reportOpen = B.page('Project report', [news, el('small', 'Report_Name', 'Estimated cost of the project'), el('div', 'Buy_Sum', sum(areas.concat(priced, newly))),
+            open.length ? el('p', 'Report_Open', open.some(function (w) { return !w.busy; }) ? 'The total is not complete: some work has no price yet. Press Get price in the buy history.' : 'The total is not complete yet: the AI is still getting a price.') : null,
+            wait.length ? el('p', 'Report_Open', wait.some(function (n) { return !n.busy; }) ? 'The new building is not in the total yet. Close this, click the building on the map and press Get estimated price.' : 'The AI is still getting the price of the new building. It is added when it is ready.') : null, body, el('p', 'Buy_Note', note)], [B.act('Close', '', B.close), copy]);
         reportOpen.classList.add('Report_Box'); reportOpen.scrollTop = top;
     };
 
@@ -133,5 +142,5 @@
     });
     document.addEventListener('Open_Earth_Bought', refresh); // also after undo and redo
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey()) { errors = {}; } });
-    window.Open_Earth_Costs = { start: start, rowsFor: rowsFor, report: report, work: work };
+    window.Open_Earth_Costs = { start: start, rowsFor: rowsFor, report: report, work: work, refresh: refresh };
 })();

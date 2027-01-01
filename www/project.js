@@ -213,7 +213,7 @@
     var fresh = function (p) { var e = saved[p.key]; return e && e.sig === p.sig ? e : null; };
     var get = async function () {
         var p = now; if (!p || job) { return; } if (!AI.hasKey()) { error = 'key'; draw(); return; }
-        var ctl = new AbortController(), mine = job = { key: p.key, name: p.name, ctl: ctl, step: 'Measuring the materials\u2026' }, step = function (t) { mine.step = t; if (now && now.key === p.key) { draw(); } }, e; error = ''; draw();
+        var ctl = new AbortController(), mine = job = { key: p.key, name: p.name, ctl: ctl, step: 'Measuring the materials\u2026' }, step = function (t) { mine.step = t; if (now && now.key === p.key) { draw(); } }, e; error = ''; draw(); window.Open_Earth_Costs.refresh();
         try {
             await new Promise(function (r) { setTimeout(r, 60); }); // so the window can show it
             var items = measure(p), lot = lotOf(p);
@@ -221,12 +221,12 @@
             step('Searching online for the price of every material\u2026 This can take a minute or two.');
             e = read(await AI.lookup(question(p, items, lot.currency, lot.address), ctl.signal), items, lot.currency); e.lot = lot; e.sig = p.sig; e.at = Date.now(); saved[p.key] = e; store(NAME, saved, 15);
         } catch (x) { error = ctl.signal.aborted ? 'Stopped.' : x.message; }
-        job = null; draw(); if (e) { paid(p, e); }
+        job = null; draw(); window.Open_Earth_Costs.refresh(); if (e) { paid(p, e); }
     };
     var paid = function (p, e) { // the money sound and the rising price
-        var t = total(p, e), here = now && now.key === p.key && !box.hidden; Buy.ring(); Buy.rise({ price: P.round(t.all), currency: e.currency, x: p.land.x, y: p.land.y }, true);
+        var t = total(p, e), here = now && now.key === p.key && !box.hidden; Buy.ring(); Buy.rise({ price: t.all, currency: e.currency, x: p.land.x, y: p.land.y }, true);
         var map = document.querySelector('.Buy_Rise'), sum = here && box.querySelector('.Project_Sum'), a = map && map.style.visibility !== 'hidden' && map.getBoundingClientRect(), w = here && box.getBoundingClientRect();
-        if (sum && (!a || a.left > w.left - 60 && a.left < w.right + 60 && a.top < w.bottom)) { if (map) { map.remove(); } var r = el('span', 'Project_Rise', P.money(P.round(t.all), e.currency)); sum.appendChild(r); setTimeout(function () { r.remove(); }, 2600); } // its place on the map is off screen or under this window
+        if (sum && (!a || a.left > w.left - 60 && a.left < w.right + 60 && a.top < w.bottom)) { if (map) { map.remove(); } var r = el('span', 'Project_Rise', P.money(t.all, e.currency)); sum.appendChild(r); setTimeout(function () { r.remove(); }, 2600); } // its place on the map is off screen or under this window
         if (!here) { var o = window.Sozin_Open_Earth; if (o) { o.tools.say(p.name + ': the price is ready. Click the building to see it', 6000); } }
     };
 
@@ -235,7 +235,7 @@
     var each = function (v, c) { try { return v.toLocaleString('en-US', { style: 'currency', currency: c, maximumFractionDigits: v < 100 ? 2 : 0 }); } catch (e) { return v + ' ' + c; } };
     var priced = function (p, e, to) {
         var t = total(p, e), c = e.currency, m = function (v) { return P.money(P.round(v), c); }, area = function (name) { var a = el('div', 'Report_Area'); a.appendChild(el('h4', '', name)); to.appendChild(a); return a; }, a;
-        to.appendChild(el('small', 'Report_Name', 'New lot + new building')); to.appendChild(el('div', 'Buy_Sum Project_Sum', m(t.all))); to.appendChild(el('p', 'Buy_Text', m(t.low) + ' to ' + m(t.high) + ' \u00b7 Confidence: ' + e.confidence));
+        to.appendChild(el('small', 'Report_Name', 'New lot + new building')); to.appendChild(el('div', 'Buy_Sum Project_Sum', P.money(t.all, c))); to.appendChild(el('p', 'Buy_Text', m(t.low) + ' to ' + m(t.high) + ' \u00b7 Confidence: ' + e.confidence));
         a = area('New lot'); line(a, 'The land', P.money(t.lot.price, c), t.lot.what); t.work.forEach(function (w) { line(a, w.name, P.money(w.price, c)); }); line(a, 'Together', P.money(t.land, c), '', 'Sum');
         if (t.open) { a.appendChild(el('p', 'Report_Open', 'Clearing the land has no price yet. It is added when it does.')); }
         a = area('Materials'); e.materials.forEach(function (q) { line(a, q.name, q.price === null ? 'No price' : P.money(q.price, c), q.qty.toLocaleString('en-US') + ' ' + q.unit + (q.each === null ? '' : ' \u00d7 ' + each(q.each, c))); }); line(a, 'All materials', P.money(e.materials.reduce(function (s, q) { return s + (q.price || 0); }, 0), c), '', 'Sum');
@@ -258,7 +258,14 @@
         if (e && !busy) { priced(p, e, body); } else if (saved[p.key] && !busy && p.buildings.length && !error) { body.appendChild(el('p', 'Buy_Note', 'The project changed after its last price. Get a new one.')); }
         foot.appendChild(act('Close Window', 'Project_Close', close)); box.appendChild(head); box.appendChild(body); box.appendChild(foot); body.scrollTop = top;
     };
-    var open = function (p) { if (!now || now.key !== p.key) { error = ''; } now = p; box.hidden = false; draw(); };
+    // drag it by its top. Where it was put is where it opens next; its top always stays within reach
+    var spot = null, grab = null; // spot: where it was put; grab: the drag that is going on
+    var place = function () { if (!spot || box.hidden) { return; } var m = box.parentNode; spot = [Math.max(120 - box.offsetWidth, Math.min(m.clientWidth - 120, spot[0])), Math.max(0, Math.min(m.clientHeight - 60, spot[1]))]; box.style.left = spot[0] + 'px'; box.style.top = spot[1] + 'px'; box.style.right = 'auto'; };
+    box.addEventListener('pointerdown', function (e) { if (grab || e.button || !e.target.closest('.Project_Head')) { return; } e.preventDefault(); var r = box.getBoundingClientRect(), k = r.width / box.offsetWidth || 1; grab = { id: e.pointerId, x: e.clientX, y: e.clientY, left: box.offsetLeft, top: box.offsetTop, k: k }; try { box.setPointerCapture(e.pointerId); } catch (x) { /* it is gone already */ } box.classList.add('Dragging'); });
+    box.addEventListener('pointermove', function (e) { if (!grab || e.pointerId !== grab.id) { return; } spot = [grab.left + (e.clientX - grab.x) / grab.k, grab.top + (e.clientY - grab.y) / grab.k]; place(); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { box.addEventListener(n, function (e) { if (grab && e.pointerId === grab.id) { grab = null; box.classList.remove('Dragging'); } }); });
+    new ResizeObserver(place).observe(box.parentNode);
+    var open = function (p) { if (!now || now.key !== p.key) { error = ''; } now = p; box.hidden = false; draw(); place(); };
     var close = function () { var was = !box.hidden; box.hidden = true; now = null; clearTimeout(waiting); return was; }; // a running search goes on, and says when it is ready
     var again = function () { // what is built, bought or cleared has changed while the window is open
         if (!now || box.hidden) { return; } var left = now.items.filter(function (o) { return B.list().indexOf(o) >= 0; }), hit = left.filter(function (o) { return o.kind === 'building'; })[0] || null, land = now.land.loose ? null : landAt(now.land.x, now.land.y) || now.land, p = land || hit ? projectOf(land, land ? null : hit) : null;
@@ -268,5 +275,13 @@
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey() && error === 'key') { error = ''; } draw(); });
     window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden && !window.Open_Earth_Blueprint.isOpen() && document.querySelector('.Buy').hidden) { e.preventDefault(); e.stopImmediatePropagation(); close(); } }, true);
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
-    window.Open_Earth_Project = { open: open, close: close, at: function (lon, lat) { var x = toX(lon), y = toY(lat); return projectOf(landAt(x, y), null); }, of: function (o) { var m = middleOf(o); return projectOf(landAt(m[0], m[1]), o); }, floorsOf: floorsOf, measure: measure, store: store, json: json, text: text, near: near, current: function () { return now; } };
+    // for the buy history and the project report (costs.js): what is built on a bought area. cost is null without a price, or when the design changed after it
+    var builtOn = function (b) {
+        var p = projectOf({ id: b.id, name: Buy.nameOf(b), x: b.x, y: b.y, shapes: b.shapes, bought: b }, null), m = p.buildings.length ? middleOf(p.buildings[0]) : null, home = m && landAt(m[0], m[1]); if (!home || home.bought !== b) { return null; } // land that was bought twice counts once
+        var e = fresh(p), mats = e && e.materials.reduce(function (t, q) { return t + (q.price || 0); }, 0);
+        return { b: b, name: p.name, project: p, busy: !!job && job.key === p.key, changed: !e && !!saved[p.key], cost: e ? { price: e.building, low: e.low, high: e.high, currency: e.currency, at: e.at, materials: mats, other: e.building - mats } : null };
+    };
+    document.addEventListener('Open_Earth_Built', function () { window.Open_Earth_Costs.refresh(); });
+    window.Open_Earth_Project = { open: open, close: close, builtOn: builtOn, at: function (lon, lat) { var x = toX(lon), y = toY(lat); return projectOf(landAt(x, y), null); }, of: function (o) { var m = middleOf(o); return projectOf(landAt(m[0], m[1]), o); }, floorsOf: floorsOf, measure: measure, store: store, json: json, text: text, near: near, current: function () { return now; } };
+    window.Open_Earth_Costs.refresh(); // the history was drawn before this file was there
 })();

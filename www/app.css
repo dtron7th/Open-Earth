@@ -359,7 +359,9 @@ svg.Fill { stroke: none; }
 .Project { position: absolute; left: 14px; top: 14px; z-index: 2; display: flex; flex-direction: column; width: min(350px, calc(100% - 84px)); max-height: calc(100% - 84px); border: 1px solid var(--line); border-radius: 12px; background: #252526; box-shadow: 0 16px 50px #000b; user-select: text; -webkit-user-select: text; }
 /* beside the map buttons, when the building is on the left */
 .Project.Right { left: auto; right: 70px; }
-.Project_Head { padding: 16px 16px 12px; }
+.Project_Head { position: relative; padding: 20px 16px 12px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.Project_Head::before { content: ''; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #ffffff40; } /* drag here */
+.Project.Dragging .Project_Head::before { background: var(--accent); }
 .Project_Head h3 { margin: 0; color: var(--bright); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .Project_Head small { display: block; margin-top: 2px; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .Project_Head small:empty { display: none; }
