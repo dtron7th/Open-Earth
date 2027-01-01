@@ -18,7 +18,7 @@
         if (part.busy && part.busy()) { return; } // a corner is being dragged
         from.pop(); working = true;
         try { part.put(s.state); } finally { working = false; }
-        to.push({ part: s.part, name: s.name, state: here }); now[s.part] = part.copy();
+        to.push({ part: s.part, name: s.name, state: here, joined: s.joined }); now[s.part] = part.copy();
         paint(); say(word + ': ' + s.name);
     };
     var H = window.Open_Earth_History = {
@@ -34,8 +34,10 @@
             if (group && last && last.group === group && t - last.at < 1200) { last.at = t; } else { done.push({ part: name, name: edit, state: was, group: group, at: t }); if (done.length > MOST) { done.shift(); } }
             paint();
         },
-        undo: function () { step(done, undone, 'Undone'); },
-        redo: function () { step(undone, done, 'Redone'); },
+        // a joined step is undone and redone together with the one before it
+        undo: function () { var s, n; do { s = H.top(); n = done.length; step(done, undone, 'Undone'); } while (s && s.joined && done.length < n); },
+        redo: function () { var n; do { n = undone.length; step(undone, done, 'Redone'); } while (undone.length < n && undone.length && undone[undone.length - 1].joined); },
+        join: function () { var s = H.top(); if (s && done.length > 1) { s.joined = true; } },
         top: function () { return done[done.length - 1] || null; } // the newest step: chat.js undoes what one answer did
     };
     undoButton.addEventListener('click', function () { this.blur(); H.undo(); });

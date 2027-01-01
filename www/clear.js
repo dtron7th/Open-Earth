@@ -268,6 +268,7 @@
         area: area, building: building, buildings: inAreas, list: function () { return list; },
         // for the AI (ai-tools.js) and build.js
         cleared: function (kind) { return mine(kind).length; }, putBack: putBack,
+        restore: function (items, edit) { take(items); refresh(items, edit); }, // puts exactly these places back (costs.js)
         outline: function (ring) { // clears inside any outline, in map numbers; false when there is no room in the list
             var one = shape(ring), x = (one.box[0] + one.box[2]) / 2, y = (one.box[1] + one.box[3]) / 2, p = tidy(metres(ring, x, y));
             if (p.length < 3 || full(1)) { return false; }

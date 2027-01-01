@@ -133,5 +133,6 @@
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
     window.Open_Earth_History.add('buy', { copy: function () { return list; }, put: function (was) { list = was; changed(); } });
     window.Open_Earth_Buy = { open: function () { ask(); }, close: close, owns: owns, has: function (id) { return list.some(function (b) { return String(b.id) === String(id); }); }, panel: panel,
+        remove: function (b, edit) { list = list.filter(function (o) { return o !== b; }); changed(edit); },
         list: function () { return list; }, nameOf: nameOf, ring: ring, rise: rise, page: page, act: act }; // for costs.js
 })();

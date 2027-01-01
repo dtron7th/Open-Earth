@@ -363,6 +363,9 @@ svg.Fill { stroke: none; }
 .Report_Area { margin-bottom: 10px; padding: 12px; border-radius: 8px; background: var(--raised); }
 .Report_Area h4 { margin: 0; color: var(--bright); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .Report_Area small { display: block; color: var(--dim); font-size: 12px; line-height: 1.4; }
+.Report_Head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.Report_Head .Small_Button { flex: none; }
+.Report_Told { margin: 12px 0 0; text-align: center; color: #4ade80; line-height: 1.5; }
 .Report_Line { display: flex; justify-content: space-between; gap: 14px; margin-top: 8px; }
 .Report_Line b { flex: none; color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
 .Report_Line.Sum { padding-top: 8px; border-top: 1px solid #454545; color: var(--bright); font-weight: 600; }

@@ -37,7 +37,7 @@
         });
         return out;
     };
-    var refresh = function () { P().draw(); if (reportOpen && reportOpen.isConnected) { report(); } };
+    var refresh = function () { P().draw(); if (reportOpen && reportOpen.isConnected) { if (B.list().length) { report(); } else { B.close(); } } };
 
     // ================= the price =================
     var question = function (j, found) {
@@ -95,12 +95,21 @@
 
     // ================= the project report =================
     var sum = function (l) { var by = {}; l.forEach(function (o) { by[o.currency] = (by[o.currency] || 0) + o.price; }); var k = Object.keys(by); return k.length ? k.map(function (c) { return P().money(by[c], c); }).join(' + ') : P().money(0, 'USD'); };
-    var report = function () {
+    // takes a bought area with its work out of the history and gives the money back. What was cleared there comes back too: the land is no longer bought
+    var refund = function (b) {
+        if (B.list().indexOf(b) < 0) { return; }
+        var name = B.nameOf(b), back = sum([b].concat(work().filter(function (w) { return w.b === b && w.cost; }).map(function (w) { return w.cost; }))), items = L.list().filter(function (c) { return homeOf(c) === b; }), edit = 'Clear project';
+        if (items.length) { L.restore(items, edit); }
+        B.remove(b, edit); if (items.length) { window.Open_Earth_History.join(); } // one step for undo
+        var t = name + ' is cleared. ' + back + ' refunded';
+        if (B.list().length) { report(t); } else { B.close(); } say(t, 5000);
+    };
+    var report = function (told) {
         var all = work(), priced = all.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }), open = all.filter(function (w) { return !w.cost; }), areas = B.list(), lines = [], body = el('div', 'Report');
         var line = function (to, name, value, small, cls) { var r = el('div', 'Report_Line' + (cls ? ' ' + cls : '')), t = el('div'); t.appendChild(el('span', '', name)); if (small) { t.appendChild(el('small', '', small)); } r.appendChild(t); r.appendChild(el('b', '', value)); to.appendChild(r); lines.push(name + ': ' + value + (small ? ' (' + small + ')' : '')); };
         lines.push('Open Earth project report, ' + new Date().toLocaleDateString(), 'Estimated cost of the project: ' + sum(areas.concat(priced)) + (open.length ? ' (not complete)' : ''), '');
         areas.forEach(function (b) {
-            var box = el('div', 'Report_Area'), mine = all.filter(function (w) { return w.b === b; }); box.appendChild(el('h4', '', B.nameOf(b))); if (b.address) { box.appendChild(el('small', '', b.address)); } lines.push(B.nameOf(b) + (b.address ? ', ' + b.address : ''));
+            var box = el('div', 'Report_Area'), mine = all.filter(function (w) { return w.b === b; }); var head = el('div', 'Report_Head'), gone = B.act('Clear', 'Small_Button', function () { refund(b); }); gone.title = 'Clear from the history and refund'; gone.setAttribute('aria-label', 'Clear ' + B.nameOf(b) + ' and refund'); head.appendChild(el('h4', '', B.nameOf(b))); head.appendChild(gone); box.appendChild(head); if (b.address) { box.appendChild(el('small', '', b.address)); } lines.push(B.nameOf(b) + (b.address ? ', ' + b.address : ''));
             line(box, 'Area bought', P().money(b.price, b.currency), P().acres(b.m2));
             mine.forEach(function (w) { var c = w.cost; line(box, words[w.kind], c ? P().money(c.price, c.currency) : w.busy ? 'Getting the price\u2026' : 'No price yet', c ? P().money(c.low, c.currency) + ' to ' + P().money(c.high, c.currency) : ''); });
             if (mine.length) { line(box, 'Together', sum([b].concat(mine.filter(function (w) { return w.cost; }).map(function (w) { return w.cost; }))), '', 'Sum'); }
@@ -113,7 +122,8 @@
             if (navigator.clipboard) { navigator.clipboard.writeText(lines.join('\n')).then(ok, old); } else { old(); }
         });
         var top = reportOpen && reportOpen.isConnected ? reportOpen.scrollTop : 0;
-        reportOpen = B.page('Project report', [el('small', 'Report_Name', 'Estimated cost of the project'), el('div', 'Buy_Sum', sum(areas.concat(priced))),
+        var news = told ? el('p', 'Report_Told', told) : null; if (news) { news.setAttribute('role', 'status'); }
+        reportOpen = B.page('Project report', [news, el('small', 'Report_Name', 'Estimated cost of the project'), el('div', 'Buy_Sum', sum(areas.concat(priced))),
             open.length ? el('p', 'Report_Open', open.some(function (w) { return !w.busy; }) ? 'The total is not complete: some work has no price yet. Press Get price in the buy history.' : 'The total is not complete yet: the AI is still getting a price.') : null, body, el('p', 'Buy_Note', note)], [B.act('Close', '', B.close), copy]);
         reportOpen.classList.add('Report_Box'); reportOpen.scrollTop = top;
     };
@@ -121,6 +131,7 @@
     document.addEventListener('Open_Earth_Cleared', function () { // put back or undone while its price was being looked up: stop
         jobs = jobs.filter(function (j, i) { if (there(j)) { return true; } if (i === 0 && j.ctl) { j.ctl.abort(); return true; } return false; }); refresh();
     });
+    document.addEventListener('Open_Earth_Bought', refresh); // also after undo and redo
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey()) { errors = {}; } });
     window.Open_Earth_Costs = { start: start, rowsFor: rowsFor, report: report, work: work };
 })();
