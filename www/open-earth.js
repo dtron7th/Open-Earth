@@ -2108,9 +2108,10 @@
     // =====================================================================
     //  HEIGHT MAP  -  the ground painted by its height: black is the lowest ground on screen, white the highest.
     //  Scan city: made from the same height pictures as the 3D ground, laid between the satellite photo and the borders.
-    //  Google 3D: the graphics chip shades every point of the city by its own height, roofs and trees too. Black and white stand for the same ground heights.
+    //  Google 3D: the same height pictures, laid over the city by the graphics chip. Google's own shape can't be used for the ground:
+    //  from far away it is so rough that it is off by more than the land's own hills. Close by, roofs and trees are shaded by their own height.
     // =====================================================================
-    var heights = { on: false, strength: 0.85, layer: null, old: [], low: 0, high: 0, seen: '', timer: null, run: 0, shader: null, credited: false };
+    var heights = { on: false, strength: 0.85, layer: null, old: [], low: 0, high: 0, seen: '', timer: null, run: 0, shader: null, credited: false, maps: null };
     var HeightPaint = function (low, high) {
         this.low = low; this.high = high;
         this.tilingScheme = new C.WebMercatorTilingScheme(); this.rectangle = this.tilingScheme.rectangle;
@@ -2166,7 +2167,8 @@
             found.sort(function (a, b) { return a - b; });
             var low = found[Math.floor(found.length * 0.003)], high = found[Math.ceil(found.length * 0.997) - 1], least = 20;
             if (high - low < least) { var m = (low + high) / 2; low = m - least / 2; high = m + least / 2; } // flat land stays an even gray
-            return { low: low, high: high };
+            var sum = new C.Cartesian3(); spots.forEach(function (s) { if (s.far < near * 2) { C.Cartesian3.add(sum, C.Cartesian3.fromRadians(s.lon, s.lat), sum); } });
+            return { low: low, high: high, near: near, mid: C.Cartographic.fromCartesian(sum) || spots[0] };
         });
     };
     var clearHeights = function () { heights.old.splice(0).forEach(function (l) { scene.imageryLayers.remove(l, true); }); scene.requestRender(); };
@@ -2186,28 +2188,65 @@
         };
         if (heights.old.length) { wait(); }
     };
-    // how high a point is: near the ground from its place beside the camera, because a place on Earth is too big a number to be exact in a shader
-    var HEIGHT_SHADER = 'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {\n vec3 p = fsInput.attributes.positionEC; float h;\n' +
-        ' if (u_eye < 20000.0) { float r = u_round + u_eye, s = 2.0 * r * dot(p, czm_viewRotation * u_up) + dot(p, p); h = u_eye + s / (sqrt(r * r + s) + r); }\n' +
-        ' else { vec3 w = fsInput.attributes.positionWC, q = w / vec3(6378137.0, 6378137.0, 6356752.3142); float k = length(q); h = (k - 1.0) * length(w) / k; }\n' +
-        ' float v = clamp((h - u_low) / (u_high - u_low), 0.0, 1.0);\n' +
-        ' vec3 n = cross(dFdx(p), dFdy(p)); float l = length(n); v *= l > 0.0 ? mix(0.7, 1.0, abs(dot(n / l, czm_viewRotation * u_up))) : 1.0;\n' + // walls a little darker, so buildings keep their shape
-        ' vec3 photo = pow(max(material.diffuse, vec3(0.0)), vec3(1.0 / 2.2)); material.diffuse = pow(mix(photo, vec3(v), u_strength), vec3(2.2));\n}';
+    // Three height pictures around the view, each covering 4 times as much ground as the one before. u_m: where the ground below the camera is on each, and its scale.
+    // Every point is measured from the camera, because a place on Earth is too big a number to be exact in a shader
+    var HEIGHT_SHADER = 'float heightOf(sampler2D t, vec3 m, vec2 d, inout float found) { vec2 at = m.xy + d * m.z, e = min(at, 1.0 - at); vec2 c = texture(t, at).rg; float ok = step(0.0, min(e.x, e.y)) * step(0.5, c.g); found = ok; return c.r / max(c.g, 0.01); }\n' +
+        'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {\n vec3 p = fsInput.attributes.positionEC, d = czm_inverseViewRotation * p + u_eyeUp, g = u_ground, q = g + d;\n' +
+        ' float a = max(length(g.xy), 1.0), b = max(length(q.xy), 1.0), east = atan(g.x * d.y - g.y * d.x, dot(g.xy, q.xy));\n' +
+        ' float t0 = g.z / a / 0.99330562, dt = (d.z * a - g.z * (2.0 * dot(g.xy, d.xy) + dot(d.xy, d.xy)) / (a + b)) / (a * b) / 0.99330562, t1 = t0 + dt, s0 = sqrt(1.0 + t0 * t0), s1 = sqrt(1.0 + t1 * t1);\n' +
+        ' float x = (dt + dt * (t0 + t1) / (s0 + s1)) / (t0 + s0), north = abs(x) < 0.01 ? x - x * x / 2.0 + x * x * x / 3.0 : log(1.0 + x); vec2 at = vec2(east, -north);\n' +
+        ' float ok, v = heightOf(u_t0, u_m0, at, ok); if (ok < 0.5) { v = heightOf(u_t1, u_m1, at, ok); } if (ok < 0.5) { v = heightOf(u_t2, u_m2, at, ok); }\n' +
+        ' float close = 1.0 - smoothstep(1500.0, 4000.0, length(p)), shade = 1.0;\n' +
+        ' if (close > 0.0) { float r = u_round + u_eye, s = 2.0 * r * dot(p, czm_viewRotation * u_up) + dot(p, p), h = u_eye + s / (sqrt(r * r + s) + r), span = u_high - u_low;\n' +
+        '  float own = clamp((h - u_low) / span, 0.0, 1.0); v = mix(v, max(v, own), close * smoothstep(4.0, 8.0, h - u_low - v * span));\n' +
+        '  vec3 n = cross(dFdx(p), dFdy(p)); float l = length(n); if (l > 0.0) { shade = mix(1.0, mix(0.7, 1.0, abs(dot(n / l, czm_viewRotation * u_up))), close); } }\n' + // walls a little darker, so buildings keep their shape
+        ' vec3 photo = pow(max(material.diffuse, vec3(0.0)), vec3(1.0 / 2.2)); material.diffuse = pow(mix(photo, vec3(v * shade), u_strength * step(0.5, ok)), vec3(2.2));\n}';
     var shadeEye = function () { // before every picture: where the camera is
-        var s = heights.shader; if (!s || !photoreal) { return; }
-        var g = camera.positionCartographic, e = Math.sin(g.latitude), k = 1 - 0.00669437999 * e * e, N = 6378137 / Math.sqrt(k);
-        s.setUniform('u_eye', g.height); s.setUniform('u_up', C.Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(g, new C.Cartesian3())); s.setUniform('u_round', Math.sqrt(N * N * (1 - 0.00669437999) / k));
+        var s = heights.shader, V = C.Cartesian3; if (!s || !photoreal || !heights.maps) { return; }
+        var g = camera.positionCartographic, e = Math.sin(g.latitude), k = 1 - 0.00669437999 * e * e, N = 6378137 / Math.sqrt(k), ground = V.fromRadians(g.longitude, g.latitude, 0);
+        s.setUniform('u_eye', g.height); s.setUniform('u_up', C.Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(g, new V())); s.setUniform('u_round', Math.sqrt(N * N * (1 - 0.00669437999) / k));
+        s.setUniform('u_ground', ground); s.setUniform('u_eyeUp', V.subtract(camera.positionWC, ground, new V()));
+        heights.maps.forEach(function (m, i) {
+            var n = Math.pow(2, m.z), x = lonToX(g.longitude, m.z) - m.x; x -= Math.round((x - m.size / 2) / n) * n; // the short way around the Earth
+            s.setUniform('u_m' + i, new V(x / m.size, (latToY(g.latitude, m.z) - m.y) / m.size, n / (2 * PI) / m.size));
+        });
     };
-    var shadeGoogle = function (r) {
-        var s = heights.shader, F = C.UniformType.FLOAT, N = geoidAt(pose.lon, pose.lat); // Google's city stands on the ellipsoid, heights count from the sea
-        if (!s) {
-            s = heights.shader = new C.CustomShader({ fragmentShaderText: HEIGHT_SHADER, uniforms: { u_low: { type: F, value: 0 }, u_high: { type: F, value: 1 }, u_strength: { type: F, value: heights.strength }, u_eye: { type: F, value: 0 }, u_round: { type: F, value: R }, u_up: { type: C.UniformType.VEC3, value: new C.Cartesian3(0, 0, 1) } } });
-            scene.preRender.addEventListener(shadeEye);
-        }
-        heights.low = r.low; heights.high = r.high; s.setUniform('u_low', r.low + N); s.setUniform('u_high', r.high + N); s.setUniform('u_strength', heights.strength); shadeEye();
-        if (googleTiles.customShader !== s) { googleTiles.customShader = s; }
-        if (!creditsAdded && !heights.credited) { heights.credited = true; credit('Elevation: Mapzen, AWS Terrain Tiles'); } // black and white come from there
-        document.dispatchEvent(new CustomEvent('Open_Earth_Heights', { detail: { low: Math.round(r.low), high: Math.round(r.high) } })); scene.requestRender();
+    var heightMaps = function (r) { // which height pictures this view needs
+        var wide = Math.max(r.near, 50) * 1.2 * Math.max(1, box.clientWidth / box.clientHeight);
+        var top = clamp(Math.floor(Math.log2(EARTH * Math.cos(r.mid.latitude) * 5 / wide)), 2, 14);
+        return [0, 2, 4].map(function (less, i) {
+            var z = Math.max(top - less, 1), n = Math.pow(2, z), size = Math.min(i ? 4 : 6, n);
+            return { z: z, size: size, x: Math.round(lonToX(r.mid.longitude, z) - size / 2), y: clamp(Math.round(latToY(r.mid.latitude, z) - size / 2), 0, n - size) };
+        });
+    };
+    var mapsKey = function (maps) { return maps.map(function (m) { return [m.z, m.x, m.y].join('/'); }).join(); };
+    var drawHeights = function (m, r) { // one picture: gray, and whether the height is known
+        var n = Math.pow(2, m.z), w = m.size * 256, out = new Uint8Array(w * w * 2), scale = 255 / (r.high - r.low), jobs = [], missing = 0;
+        for (var j = 0; j < m.size; j++) { for (var i = 0; i < m.size; i++) { (function (i, j) {
+            jobs.push(loadHeights(m.z, ((m.x + i) % n + n) % n, m.y + j).then(function (grid) {
+                for (var y = 0, k = 0; y < 256; y++) { for (var x = 0, o = ((j * 256 + y) * w + i * 256) * 2; x < 256; x++, k++, o += 2) { out[o] = clamp((grid[k] - r.low) * scale, 0, 255) + 0.5; out[o + 1] = 255; } }
+            }, function () { missing++; }));
+        })(i, j); } }
+        return Promise.all(jobs).then(function () { return { missing: missing, picture: new C.TextureUniform({ typedArray: out, width: w, height: w, pixelFormat: C.PixelFormat.RG, repeat: false }) }; });
+    };
+    var shadeGoogle = function (r, maps, run) {
+        return Promise.all(maps.map(function (m) { return drawHeights(m, r); })).then(function (drawn) {
+            if (run !== heights.run || !heights.on || !photoreal) { return; }
+            var s = heights.shader, T = C.UniformType, N = geoidAt(pose.lon, pose.lat), uniforms = {}; // Google's city stands on the ellipsoid, heights count from the sea
+            if (!s) {
+                ['u_low', 'u_high', 'u_strength', 'u_eye', 'u_round'].forEach(function (k) { uniforms[k] = { type: T.FLOAT, value: 0 }; });
+                ['u_up', 'u_ground', 'u_eyeUp', 'u_m0', 'u_m1', 'u_m2'].forEach(function (k) { uniforms[k] = { type: T.VEC3, value: new C.Cartesian3() }; });
+                drawn.forEach(function (d, i) { uniforms['u_t' + i] = { type: T.SAMPLER_2D, value: d.picture }; });
+                s = heights.shader = new C.CustomShader({ fragmentShaderText: HEIGHT_SHADER, uniforms: uniforms });
+                scene.preRender.addEventListener(shadeEye);
+            } else { drawn.forEach(function (d, i) { s.setUniform('u_t' + i, d.picture); }); }
+            heights.maps = maps; heights.low = r.low; heights.high = r.high;
+            s.setUniform('u_low', r.low + N); s.setUniform('u_high', r.high + N); s.setUniform('u_strength', heights.strength); shadeEye();
+            if (googleTiles.customShader !== s) { googleTiles.customShader = s; }
+            if (!creditsAdded && !heights.credited) { heights.credited = true; credit('Elevation: Mapzen, AWS Terrain Tiles'); }
+            document.dispatchEvent(new CustomEvent('Open_Earth_Heights', { detail: { low: Math.round(r.low), high: Math.round(r.high) } })); scene.requestRender();
+            if (drawn.some(function (d) { return d.missing; })) { setTimeout(function () { if (run === heights.run) { heights.maps = null; heights.seen = ''; } }, 6000); } // some did not load: try again
+        });
     };
     var swapHeights = function () { // the map changed between Scan city and Google 3D
         if (googleTiles && googleTiles.customShader && !(heights.on && photoreal)) { googleTiles.customShader = undefined; }
@@ -2224,7 +2263,10 @@
             if (run !== heights.run || !heights.on) { return; }
             if (!r) { setTimeout(function () { if (run === heights.run) { heights.seen = ''; } }, 3000); return; } // offline: try again
             var span = Math.max(r.high - r.low, heights.high - heights.low) * 0.08;
-            if (!(photoreal ? googleTiles.customShader : heights.layer) || Math.abs(r.low - heights.low) > span || Math.abs(r.high - heights.high) > span) { if (photoreal) { shadeGoogle(r); } else { paintHeights(r); } }
+            var moved = Math.abs(r.low - heights.low) > span || Math.abs(r.high - heights.high) > span;
+            if (!photoreal) { if (!heights.layer || moved) { paintHeights(r); } return; }
+            var maps = heightMaps(r); if (!moved) { r.low = heights.low; r.high = heights.high; } // the same shades on new ground
+            if (moved || !googleTiles.customShader || !heights.maps || mapsKey(maps) !== mapsKey(heights.maps)) { shadeGoogle(r, maps, run); }
         });
     };
     var showHeights = function (on) {
