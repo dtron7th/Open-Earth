@@ -541,6 +541,19 @@
         var mine = ++trip;
         groundAt(lon, lat).then(function (g) { if (mine === trip) { flyTo(lon, lat, range, 0, -PI / 2, seconds, g); } });
     };
+    // "Go there": the place comes to the middle of the screen while you keep the direction and tilt you were looking with.
+    // (It used to end straight down and facing north, so the Earth handled differently from before.) Close by it is a short hop.
+    var goThere = function (lon, lat, range) {
+        var mine = ++trip;
+        groundAt(lon, lat).then(function (g) {
+            if (mine !== trip) { return; }
+            if (photoreal) { g += geoidAt(lon, lat); } // Google's city stands on the ellipsoid, not on sea level
+            var from = flying && flyEnd ? flyEnd : pose, far = pose.h > 50000; // pressed again on the way: keep the view it was going to
+            var heading = far ? 0 : from.heading, pitch = far ? -PI / 2 : clamp(from.pitch, -PI / 2, -30 * RAD); // not so flat that hills and roofs hide the place
+            var way = C.Cartesian3.distance(camera.positionWC, C.Cartesian3.fromRadians(lon, lat, g));
+            flyTo(lon, lat, range, heading, pitch, way < 5000 ? 1.5 : way < 100000 ? 3 : 4.5, g);
+        });
+    };
     var spaceRange = function () { return R / Math.sin(Math.min(camera.frustum.fovy, camera.frustum.fovy * box.clientWidth / box.clientHeight) / 2) * 1.12; };
 
     var place = function (e) { var r = box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -2542,7 +2555,7 @@
         // the camera as plain numbers (degrees, metres) to save a view, and going back to it
         view: function () { return { lon: pose.lon / RAD, lat: pose.lat / RAD, h: pose.h, heading: pose.heading / RAD, pitch: pose.pitch / RAD }; },
         goToView: when(function (v) { Object.assign(pose, { lon: v.lon * RAD, lat: v.lat * RAD, h: v.h, heading: v.heading * RAD, pitch: v.pitch * RAD }); throwing = null; apply(); viewChanged(); }),
-        flyToPoint: when(function (lon, lat, range) { flyOver(lon * RAD, lat * RAD, range || 1200, 4.5); }),
+        flyToPoint: when(function (lon, lat, range) { goThere(lon * RAD, lat * RAD, range || 1200); }),
         flyToBox: when(function (w, s, e, n) { flyToArea(w * RAD, s * RAD, e * RAD, n * RAD); }),
         // layers: buildings, trees, labels, borders, heights
         layer: function (name, on) {
