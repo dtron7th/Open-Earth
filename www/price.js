@@ -54,16 +54,28 @@
     };
 
     // ================= getting it =================
+    var estimate = async function (a, signal, step) { // also for the Buy window (buy.js)
+        var got = await Promise.all([a.address || address(a.lon, a.lat, signal), a.buildings || a.find.catch(function () { return []; })]);
+        a.address = got[0]; a.buildings = got[1]; if (signal.aborted) { throw new Error('Stopped.'); }
+        step('Searching online for prices\u2026 This can take a minute or two.');
+        var r = await AI.lookup(question(a), signal), p = read(r.text, r.urls);
+        p.id = a.id; p.name = a.name; p.lon = a.lon; p.lat = a.lat; p.m2 = a.m2; p.buildings = a.buildings; p.map = a.address; p.at = Date.now();
+        list = [p].concat(list.filter(function (o) { return o.id !== p.id; })).slice(0, 30); save('Estimated price'); draw();
+        return p;
+    };
+    var facts = function (a) { // an area from fields.js, as the question needs it
+        var find = window.Open_Earth_Clear.buildings([a]).then(function (l) { return l.sort(function (x, y) { return y.size - x.size; }).slice(0, 40).map(function (b) { return { footprint_m2: Math.round(b.size), height_m: b.h ? Math.round(b.h) : undefined, use: text(b.kind, 40) || undefined, name: text(b.name, 80) || undefined }; }); });
+        find.catch(function () { /* answered in estimate() */ });
+        return { id: a.id, name: a.name, lon: toLon(a.x), lat: toLat(a.y), m2: sizeOf(a.shapes), find: find };
+    };
+    var known = function (a) { // an estimate of the same land from the last 30 days: no need to ask the AI again
+        var m2 = sizeOf(a.shapes); return list.filter(function (p) { return String(p.id) === String(a.id) && Math.abs(p.m2 - m2) < m2 * 0.02 && Date.now() - p.at < 30 * 864e5; })[0];
+    };
     var run = async function (a, signal) { // signal: stops it from outside (the AI chat)
         if (!AI.hasKey()) { waiting = a; error = ''; draw(); return; }
         var ctl = new AbortController(); waiting = null; error = ''; job = { a: a, ctl: ctl, step: 'Reading the map\u2026' }; draw(); if (signal) { signal.addEventListener('abort', function () { ctl.abort(); }); }
         try {
-            var got = await Promise.all([a.address || address(a.lon, a.lat, ctl.signal), a.buildings || a.find.catch(function () { return []; })]);
-            a.address = got[0]; a.buildings = got[1]; if (ctl.signal.aborted) { throw new Error('Stopped.'); }
-            job.step = 'Searching online for prices\u2026 This can take a minute or two.'; draw();
-            var r = await AI.lookup(question(a), ctl.signal), p = read(r.text, r.urls);
-            p.id = a.id; p.name = a.name; p.lon = a.lon; p.lat = a.lat; p.m2 = a.m2; p.buildings = a.buildings; p.map = a.address; p.at = Date.now();
-            list = [p].concat(list.filter(function (o) { return o.id !== p.id; })).slice(0, 30); save('Estimated price');
+            await estimate(a, ctl.signal, function (t) { job.step = t; draw(); });
         } catch (e) { error = ctl.signal.aborted ? 'Stopped.' : e.message; waiting = !ctl.signal.aborted && !AI.hasKey() ? a : null; }
         job = null; draw();
     };
@@ -73,9 +85,7 @@
         window.Open_Earth_Shell.showPanel('Price');
         if (areas.length > 1) { error = 'Select one area at a time to get its price.'; draw(); return; }
         if (job) { return; }
-        var find = window.Open_Earth_Clear.buildings().then(function (l) { return l.sort(function (x, y) { return y.size - x.size; }).slice(0, 40).map(function (b) { return { footprint_m2: Math.round(b.size), height_m: b.h ? Math.round(b.h) : undefined, use: text(b.kind, 40) || undefined, name: text(b.name, 80) || undefined }; }); });
-        find.catch(function () { /* answered in run() */ });
-        return run({ id: a.id, name: a.name, lon: toLon(a.x), lat: toLat(a.y), m2: sizeOf(a.shapes), find: find }, signal);
+        return run(facts(a), signal);
     };
     var ask = async function (signal) { // for the AI (ai-tools.js): the finished estimate
         if (job) { throw new Error('A price search is already running'); }
@@ -104,6 +114,7 @@
     };
     var draw = function () {
         button.classList.toggle('Busy', !!job); panel.innerHTML = '';
+        var history = window.Open_Earth_Buy.panel(); if (history) { panel.appendChild(history); }
         if (waiting) { var k = el('div', 'Price_Card'), a = waiting; k.appendChild(AI.keyForm('Price estimates use the AI and need your Pro key. It is the same key as in Xuan CAD: you find it on our website, on the Xuan CAD page. The place, its size and its buildings are sent to Claude (made by Anthropic).')); panel.appendChild(k); k.dataset.id = a.id; }
         if (job) { var j = el('div', 'Price_Card'), r = el('div', 'Price_Row'); j.appendChild(el('h3', '', job.a.name)); var s = el('p', 'Price_Busy', job.step); s.setAttribute('role', 'status'); s.style.margin = '8px 0 0'; j.appendChild(s); r.appendChild(small('Stop', function () { if (job) { job.ctl.abort(); } })); j.appendChild(r); panel.appendChild(j); }
         if (error) { panel.appendChild(el('p', 'Price_Error', error)); }
@@ -113,8 +124,9 @@
     };
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey() && waiting) { run(waiting); } else { draw(); } });
     document.addEventListener('Open_Earth_Picked', function () { button.classList.toggle('Dim', F.areas().length !== 1); });
+    document.addEventListener('Open_Earth_Bought', function () { draw(); });
     button.addEventListener('click', function () { this.blur(); get(); });
     window.Open_Earth_History.add('price', { copy: function () { return list; }, put: function (was) { list = was; save(); draw(); } });
-    window.Open_Earth_Price = { get: function () { get(); }, ask: ask };
+    window.Open_Earth_Price = { get: function () { get(); }, ask: ask, facts: facts, estimate: estimate, known: known, money: money, round: round, acres: acres };
     button.classList.toggle('Dim', !F.areas().length); draw();
 })();

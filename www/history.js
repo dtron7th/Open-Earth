@@ -1,5 +1,5 @@
 /* Open Earth - undo and redo (the two arrows in the title bar, Ctrl + Z and Ctrl + Y).
-   Every part of the app that can be edited (fields.js, clear.js, price.js) registers itself here with a way to copy what it holds and to put a
+   Every part of the app that can be edited (fields.js, clear.js, price.js, buy.js) registers itself here with a way to copy what it holds and to put a
    copy back. After an edit it calls note() with a name for it. Changes the app makes by itself, and selecting, call note() without a name:
    they are no steps of their own. The steps are kept until the app closes. */
 (function () {

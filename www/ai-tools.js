@@ -75,15 +75,18 @@
         if (notes.length) { out.warnings = notes; } return out;
     };
     var clear = async function (q) {
+        var locked = F.areas().length && !window.Open_Earth_Buy.owns(F.picked()), buyFirst = 'The person has not bought the selected area yet, and only bought land can be cleared. Ask them to press the Buy button on the map. Do not clear it another way'; // the same rule as the buttons (buy.js)
         if (q.what === 'outline') {
             if (!Array.isArray(q.origin) || q.origin.length !== 2 || !Array.isArray(q.points) || q.points.length < 3 || q.points.length > 200 || q.points.some(function (p) { return !Array.isArray(p) || !isFinite(p[0]) || !isFinite(p[1]); })) { fail('outline needs origin and 3 to 200 points'); }
             var ring = [], w = 0; q.points.forEach(function (p) { var m = B.mapAt(q.origin, p); ring.push(m[0], m[1]); w = Math.max(w, Math.abs(p[0] - q.points[0][0]), Math.abs(p[1] - q.points[0][1])); });
             if (w > 3000) { fail('That outline is more than 3 km wide. Clear less land at a time'); }
+            if (locked) { var one = F.measure({ rings: [ring] }); if (F.areas().some(function (a) { return a.shapes.some(function (s) { return F.shared(one, s) > 0.02 || F.shared(s, one) > 0.02; }); })) { fail(buyFirst); } }
             if (!L.outline(ring)) { fail('It could not be cleared: the outline has no area, or 60 places are cleared already'); } T.edited = true; return { done: 'The land inside the outline is bare soil now' };
         }
         if (!F.areas().length) { fail('No area is selected. Use outline, or ask the person to press the Fields button and tap the land'); }
         if (q.what === 'put_back') { var a = L.putBack('area'), b = L.putBack('building'); if (!a && !b) { fail('Nothing is cleared on the selected area'); } T.edited = true; return { done: 'It is back' }; }
         if (L.cleared('area')) { return { done: 'The selected area was cleared already' }; }
+        if (locked && /^selected_/.test(q.what)) { fail(buyFirst); }
         if (q.what === 'selected_area') { L.area(); if (!L.cleared('area')) { fail('It could not be cleared'); } T.edited = true; return { done: 'The selected area is bare soil now' }; }
         if (q.what !== 'selected_buildings') { fail('what must be selected_area, selected_buildings, outline or put_back'); }
         if (L.cleared('building')) { return { done: 'Its buildings were cleared already' }; }

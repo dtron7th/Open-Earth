@@ -267,6 +267,7 @@
             { name: 'Clear selected area', run: function () { window.Open_Earth_Clear.area(); } },
             { name: 'Clear building in selected area', run: function () { window.Open_Earth_Clear.building(); } },
             { name: 'Get estimated price for property', run: function () { window.Open_Earth_Price.get(); } },
+            { name: 'Buy area', run: function () { window.Open_Earth_Buy.open(); } },
             { name: 'Open estimated price', run: function () { showSide('Price'); } },
             { name: 'Ask AI, or build with AI', run: function () { window.Open_Earth_Chat.focus(); } },
             { name: 'AI usage', run: function () { window.Open_Earth_AI.open(); } },
@@ -371,7 +372,7 @@
 
     // ================= Android back button (used by updater.js) =================
     window.__openEarthBack = function () {
-        if (window.Open_Earth_AI.close()) { return true; }
+        if (window.Open_Earth_AI.close() || window.Open_Earth_Buy.close()) { return true; }
         if (window.Open_Earth_Fields.closeMenu()) { return true; }
         if (!listBox.hidden) { closeList(); input.blur(); return true; }
         if (!agent.hidden) { toggleAgent(false); return true; }

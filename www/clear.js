@@ -193,17 +193,19 @@
         var shapes = []; F.areas().forEach(function (a) { shapes = shapes.concat(a.shapes); });
         return list.filter(function (c) { return c.kind === kind && shapes.some(function (s) { return F.shared(c, s) > 0.5; }); });
     };
+    var owned = function () { return window.Open_Earth_Buy.owns(F.picked()); }; // only land that was bought can be cleared (buy.js)
     var state = function () {
-        var any = F.areas().length > 0;
+        var any = F.areas().length > 0, mayUse = any && owned();
         Object.keys(buttons).forEach(function (k) {
             var back = any && mine(k).length > 0;
-            buttons[k].lastElementChild.textContent = words[k][back ? 1 : 0]; buttons[k].classList.toggle('Back', back); buttons[k].classList.toggle('Dim', !any);
+            buttons[k].lastElementChild.textContent = words[k][back ? 1 : 0]; buttons[k].classList.toggle('Back', back); buttons[k].classList.toggle('Dim', !mayUse); buttons[k].disabled = !mayUse; buttons[k].title = mayUse ? '' : any ? 'Buy this area first' : 'Select an area you bought';
         });
     };
     var take = function (items) { list = list.filter(function (c) { return items.indexOf(c) < 0; }); old = old.concat(items); };
     var ready = function () {
         if (!O) { return false; }
         if (!F.areas().length) { O.say('Select an area first: press the Fields button on the map, then tap a field', 4500); return false; }
+        if (!owned()) { O.say('Buy this area first: press the Buy button on the map', 4500); return false; }
         return true;
     };
     var full = function (n) { if (list.length + n <= MOST) { return false; } O.say('Up to ' + MOST + ' places can be cleared. Put one back first', 5000); return true; };
@@ -222,8 +224,8 @@
         take(gone); list = list.concat(add); refresh(add, words.area[0]);
         O.say('Area cleared. Press the button again to put it back', 4000);
     };
-    var inAreas = function () { // the mapped buildings that stand in the selected areas
-        var shapes = [], b = [1, 1, 0, 0]; F.areas().forEach(function (a) { shapes = shapes.concat(a.shapes); });
+    var inAreas = function (areas) { // the mapped buildings that stand in these areas, or in the selected ones
+        var shapes = [], b = [1, 1, 0, 0]; (areas || F.areas()).forEach(function (a) { shapes = shapes.concat(a.shapes); });
         shapes.forEach(function (s) { b = [Math.min(b[0], s.box[0]), Math.min(b[1], s.box[1]), Math.max(b[2], s.box[2]), Math.max(b[3], s.box[3])]; });
         return O.footprints(b).then(function (all) {
             return all.filter(function (f) { var s = shape(f.ring); f.size = s.size * Math.pow(scale(f.y), 2); return f.size > 6 && shapes.some(function (a) { return F.shared(s, a) > 0.5; }); });
@@ -244,7 +246,7 @@
     };
     buttons.area.addEventListener('click', function () { this.blur(); area(); });
     buttons.building.addEventListener('click', function () { this.blur(); building(); });
-    document.addEventListener('Open_Earth_Picked', state);
+    document.addEventListener('Open_Earth_Picked', state); document.addEventListener('Open_Earth_Bought', state);
 
     document.addEventListener('Open_Earth_Ready', function () {
         O = window.Sozin_Open_Earth.tools; C = window.Cesium;

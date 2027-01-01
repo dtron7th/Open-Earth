@@ -82,8 +82,8 @@
     };
     var putPin = function (pin, shape) { var at = middleOf(shape); pin.x = at[0]; pin.y = at[1]; };
 
-    // ---- coloured, merged and named fields, and those shaped by hand, are remembered ----
-    var isKept = function (f) { return !!(f.color || f.group || f.hand || (f.pin && f.pin.name)); };
+    // ---- coloured, merged, named and bought fields, and those shaped by hand, are remembered ----
+    var isKept = function (f) { return !!(f.color || f.group || f.hand || (f.pin && (f.pin.name || window.Open_Earth_Buy && window.Open_Earth_Buy.has(f.pin.id)))); };
     // edit: the name of what the person just did, for undo; empty for selecting and for what the app does by itself
     var save = function (edit, group) {
         window.Open_Earth_History.note('fields', edit, group);
@@ -869,7 +869,15 @@
     window.Open_Earth_Fields = { toggle: toggle, isOn: function () { return on; }, closeMenu: function () { var was = !menu.hidden; closeMenu(); return was; }, picked: function () { return picks; }, shapes: shapes, list: function () { return fields; }, inside: inside, shared: shared, measure: measure, choose: choose,
         areas: function () { // the selected areas, each with its pin, name and shape
             return sets.map(function (set) { var m = set.length > 1 && merged[set.key]; return { id: set.pin.id, name: pinName(set.pin), x: set.pin.x, y: set.pin.y, shapes: m ? [m] : set }; });
-        } };
+        },
+        find: function (text) { // one area by its ID (12345678 or ID-12345678) or its name, also when it is not selected
+            var t = text.trim().toLowerCase(), id = t.replace(/^id[\s-]*/, '');
+            var by = function (ok) { return sets.map(function (s) { return s[0]; }).concat(fields).filter(function (f) { return f.pin && ok(f.pin); })[0]; };
+            var f = by(function (p) { return p.id === id; }) || by(function (p) { return p.name.trim().toLowerCase() === t; }); if (!f) { return null; }
+            var set = sets.filter(function (s) { return s.indexOf(f) >= 0; })[0], all = set ? set.slice() : whole(f), m = set && set.length > 1 && merged[set.key];
+            return { id: f.pin.id, name: pinName(f.pin), x: f.pin.x, y: f.pin.y, shapes: m ? [m] : all, fields: all };
+        },
+        keep: function () { save(); pinsOnMap(); } }; // after buying: a bought area is remembered
     // ---- undo and redo (history.js): a copy of every field, its pin and the selection. Outlines are never changed in place, so they are shared ----
     window.Open_Earth_History.add('fields', {
         busy: function () { return !!(held && held.moved); },
