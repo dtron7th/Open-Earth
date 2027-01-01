@@ -353,6 +353,7 @@ svg.Fill { stroke: none; }
 
 /* ---------- Pro key and AI usage window (ai.js), laid out like Xuan CAD's ---------- */
 .Key_Form p { margin: 0 0 10px; color: var(--text); font-size: 12px; line-height: 1.5; }
+.Key_Form .Key_Why { color: #ffb86b; }
 .Key_Form .Key_Say { margin: 8px 0 0; color: var(--dim); }
 .Key_Form .Key_Say:empty { display: none; }
 .Key_Form .Key_Say.Bad { color: #ff8a80; }

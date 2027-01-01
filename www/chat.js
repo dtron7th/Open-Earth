@@ -82,7 +82,7 @@
             for (;;) {
                 if (++steps > 40) { note = 'Stopped after 40 steps.'; ui.note('That was a lot of steps, so I stopped here. Say “continue” to go on.'); break; }
                 var r;
-                try { r = await AI.api('POST', '/chat', { app: 'earth', messages: history(), model: model, caps: T.names, container: container || undefined }, ctl.signal); }
+                try { r = await AI.api('POST', '/chat', { messages: history(), model: model, caps: T.names, container: container || undefined }, ctl.signal); }
                 catch (e) {
                     if (e.code === 'busy' && steps === 1 && !again) { again = true; steps--; await new Promise(function (z) { setTimeout(z, 1500); }); if (ctl.signal.aborted) { throw e; } continue; }
                     if (e.code === 'history' && steps === 1 && turns.length > 1 && !again) { again = true; steps--; turns.slice(0, -1).forEach(function (t) { plain(t); }); container = null; continue; }
@@ -119,7 +119,7 @@
         root.innerHTML = ''; view = {}; document.querySelector('.AI_New').hidden = !AI.hasKey();
         if (AI.hasKey()) { chatPage(); return; }
         // Google Play: an app may say where the key is from, but must not link to the shop or sell it here another way
-        root.appendChild(h('div', { class: 'AI_Sign' }, [h('h3', { text: 'Build with AI' }), AI.keyForm('Describe a house, a street or a whole neighborhood, and Claude builds it on the map. Enter your Pro key: it is the same key as in Xuan CAD, and you find it on our website, on the Xuan CAD page.'),
+        root.appendChild(h('div', { class: 'AI_Sign' }, [h('h3', { text: 'Build with AI' }), AI.keyForm('Describe a house, a street or a whole neighborhood, and Claude builds it on the map. The AI is part of Open Earth Pro. Enter your Pro key: you find it on our website, on the Open Earth page.'),
             h('p', { class: 'AI_Fine', text: 'When you send a message, it goes to Claude (made by Anthropic) with the place on the map, the area you selected and what was built. AI can make mistakes: check important work.' })]));
     };
     var chatPage = function () {

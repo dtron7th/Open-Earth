@@ -1,6 +1,6 @@
 /* Open Earth - the connection to the AI (Claude), and the AI usage window.
-   Open Earth uses the same server as Xuan CAD: the Claude key stays on that server, people open it with their Pro key, and what they
-   use counts towards the same two limits, a 5-hour session and a week. The server keeps the real count; this copy only shows it. */
+   Open Earth uses the same server as Xuan CAD: the Claude key stays on that server. People open it with the key of their Open Earth Pro
+   (EARTH-...; a Xuan CAD key does not work here), and what they use counts towards two limits of its own, a 5-hour session and a week. The server keeps the real count; this copy only shows it. */
 (function () {
     'use strict';
     var KEY = 'Open_Earth_AI', USE = 'Open_Earth_AI_Usage', SERVER = String((window.EDGE_AI || {}).server || '').replace(/\/+$/, '');
@@ -17,7 +17,8 @@
     // ================= the server =================
     var send = async function (key, method, path, body, signal) {
         var r, d = {}, x;
-        try { r = await fetch(SERVER + path, { method: method, signal: signal, headers: { authorization: 'Key ' + key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
+        if (body) { body = Object.assign({ app: 'earth' }, body); }
+        try { r = await fetch(SERVER + path + (method === 'GET' ? '?app=earth' : ''), { method: method, signal: signal, headers: { authorization: 'Key ' + key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
         catch (e) { if (signal && signal.aborted) { throw e; } x = new Error('The AI can\u2019t be reached. Check the internet and try again.'); x.code = 'offline'; throw x; }
         if (r.ok) { return r; }
         try { d = (await r.json()).error || {}; } catch (e) { /* not from our server */ }
@@ -29,25 +30,27 @@
         try { return await send(key, method, path, body, signal); }
         catch (e) {
             if (e.usage) { sync(e.usage); }
-            if (e.code === 'key' && me && me.key === key) { dropKey(); }
+            if (e.code === 'key' && me && me.key === key) { dropKey(e.message); }
             throw e;
         }
     };
     var setKey = async function (text) { // kept only when the server knows it and its account has Pro
         var key = String(text || '').replace(/[^\w-]+/g, '').toUpperCase();
-        if (key.replace(/^XUAN|-/g, '').length !== 25) { throw new Error('That is not a whole Pro key. It looks like XUAN-A1B2C-\u2026 with five groups after XUAN.'); }
+        if (/^XUAN/.test(key)) { throw new Error('That is a key for Xuan CAD. Open Earth needs its own key, from Open Earth Pro.'); }
+        if (key.replace(/^EARTH|-/g, '').length !== 25) { throw new Error('That is not a whole Pro key. It looks like EARTH-A1B2C-\u2026 with five groups after EARTH.'); }
         var d = await (await send(key, 'GET', '/usage')).json();
         if (!d.plan || !d.plan.pro) { throw new Error(/past_due|unpaid/.test(d.plan && d.plan.status) ? 'This key is right, but the last Pro payment did not go through.' : 'This key is right, but its Pro plan has ended.'); }
-        earth = (d.apps || []).indexOf('earth') >= 0; me = { key: key }; keep(KEY, me); sync(d.usage); changed();
+        earth = (d.sold || []).indexOf('earth') >= 0; me = { key: key }; whyNot = ''; keep(KEY, me); sync(d.usage); changed();
     };
-    var dropKey = function () { me = null; keep(KEY, null); sync({ hour: { percent: 0, resetsAt: 0 }, week: { percent: 0, resetsAt: 0 } }); updated = 0; changed(); };
+    var whyNot = ''; // why the saved key was taken out, if the server refused it
+    var dropKey = function (why) { whyNot = typeof why === 'string' ? why : ''; me = null; keep(KEY, null); sync({ hour: { percent: 0, resetsAt: 0 }, week: { percent: 0, resetsAt: 0 } }); updated = 0; changed(); };
     AI.hasKey = function () { return !!me; };
     AI.keyForm = function (why, done) {
         var f = el('form', 'Key_Form'), row = el('div', 'Key_Row'), i = el('input', 'Key_Input'), b = el('button', 'Small_Button Main_Button', 'Confirm'), say = el('p', 'Key_Say');
-        i.type = 'text'; i.placeholder = 'XUAN-'; i.maxLength = 60; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'characters'); i.setAttribute('aria-label', 'Pro key');
+        i.type = 'text'; i.placeholder = 'EARTH-'; i.maxLength = 60; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'characters'); i.setAttribute('aria-label', 'Pro key');
         b.type = 'submit'; say.setAttribute('role', 'status');
         i.addEventListener('keydown', function (e) { e.stopPropagation(); });
-        f.appendChild(el('p', '', why)); row.appendChild(i); row.appendChild(b); f.appendChild(row); f.appendChild(say);
+        if (whyNot) { f.appendChild(el('p', 'Key_Why', whyNot)); } f.appendChild(el('p', '', why)); row.appendChild(i); row.appendChild(b); f.appendChild(row); f.appendChild(say);
         f.addEventListener('submit', async function (e) {
             e.preventDefault(); if (b.disabled) { return; }
             b.disabled = true; say.className = 'Key_Say'; say.textContent = 'Checking your key\u2026';
@@ -114,7 +117,7 @@
     };
     var get = function (k) { return use[k].resetsAt <= Date.now() ? { percent: 0, resetsAt: 0 } : { percent: Math.max(0, Math.min(100, use[k].percent)), resetsAt: use[k].resetsAt }; };
     var blocked = function () { return get('hour').percent >= 100 || get('week').percent >= 100; };
-    var refresh = function () { return me ? api('GET', '/usage').then(function (r) { return r.json(); }).then(function (d) { earth = (d.apps || []).indexOf('earth') >= 0; sync(d.usage); }).catch(function () { paint(); }) : Promise.resolve(); };
+    var refresh = function () { return me ? api('GET', '/usage').then(function (r) { return r.json(); }).then(function (d) { earth = (d.sold || []).indexOf('earth') >= 0; sync(d.usage); }).catch(function () { paint(); }) : Promise.resolve(); };
     var level = function (p) { return p >= 100 ? ' Full' : p >= 80 ? ' High' : ''; }, shown = function (p) { return p > 0 && p < 1 ? '<1' : String(Math.floor(p)); };
     var resets = function (k, u) {
         if (!u.resetsAt) { return 'Starts when you use the AI'; }
@@ -151,12 +154,12 @@
         box.appendChild(el('h4', '', 'Hourly usage')); box.appendChild(row('hour', 'Current session')); box.appendChild(el('div', 'Usage_Line'));
         box.appendChild(el('h4', '', 'Weekly usage')); box.appendChild(row('week', 'All AI')); box.appendChild(el('div', 'Usage_Line'));
         if (me) {
-            box.appendChild(el('p', 'Usage_Note', 'Open Earth and Xuan CAD use the same Pro key, so they share these limits. The AI chat and price estimates count. The buttons that clear land do not.'));
+            box.appendChild(el('p', 'Usage_Note', 'The AI chat and price estimates count. The buttons that clear land do not.'));
             out = el('button', 'Small_Button', 'Remove Pro key (ends in ' + me.key.slice(-5) + ')'); out.addEventListener('click', dropKey);
             foot.appendChild(el('span', 'Usage_Updated')); foot.appendChild(iconButton('Refresh', '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3.5v4.3h-4.3"/>', refresh));
             box.appendChild(foot); box.appendChild(out);
         } else {
-            box.appendChild(AI.keyForm('Enter your Pro key to see your usage. It is the same key as in Xuan CAD: you find it on our website, on the Xuan CAD page.'));
+            box.appendChild(AI.keyForm('Enter your Pro key to see your usage. It comes with Open Earth Pro: you find it on our website, on the Open Earth page.'));
             box.appendChild(el('span', 'Usage_Updated'));
         }
         back.innerHTML = ''; back.appendChild(box); paint();

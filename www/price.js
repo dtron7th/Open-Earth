@@ -115,7 +115,7 @@
     var draw = function () {
         button.classList.toggle('Busy', !!job); panel.innerHTML = '';
         var history = window.Open_Earth_Buy.panel(); if (history) { panel.appendChild(history); }
-        if (waiting) { var k = el('div', 'Price_Card'), a = waiting; k.appendChild(AI.keyForm('Price estimates use the AI and need your Pro key. It is the same key as in Xuan CAD: you find it on our website, on the Xuan CAD page. The place, its size and its buildings are sent to Claude (made by Anthropic).')); panel.appendChild(k); k.dataset.id = a.id; }
+        if (waiting) { var k = el('div', 'Price_Card'), a = waiting; k.appendChild(AI.keyForm('Price estimates use the AI and need your Pro key. It comes with Open Earth Pro: you find it on our website, on the Open Earth page. The place, its size and its buildings are sent to Claude (made by Anthropic).')); panel.appendChild(k); k.dataset.id = a.id; }
         if (job) { var j = el('div', 'Price_Card'), r = el('div', 'Price_Row'); j.appendChild(el('h3', '', job.a.name)); var s = el('p', 'Price_Busy', job.step); s.setAttribute('role', 'status'); s.style.margin = '8px 0 0'; j.appendChild(s); r.appendChild(small('Stop', function () { if (job) { job.ctl.abort(); } })); j.appendChild(r); panel.appendChild(j); }
         if (error) { panel.appendChild(el('p', 'Price_Error', error)); }
         list.forEach(function (p) { panel.appendChild(card(p)); });

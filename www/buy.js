@@ -100,7 +100,7 @@
     var search = async function (a) { // then: what it costs
         var known = price().known(a); if (known) { offer(a, known); return; }
         if (!AI.hasKey()) {
-            page('Buy area', [AI.keyForm('The price comes from the AI and needs your Pro key. It is the same key as in Xuan CAD: you find it on our website, on the Xuan CAD page. The place, its size and its buildings are sent to Claude (made by Anthropic).', function () { if (!back.hidden) { search(a); } })], [act('Close', '', close)]);
+            page('Buy area', [AI.keyForm('The price comes from the AI and needs your Pro key. It comes with Open Earth Pro: you find it on our website, on the Open Earth page. The place, its size and its buildings are sent to Claude (made by Anthropic).', function () { if (!back.hidden) { search(a); } })], [act('Close', '', close)]);
             return;
         }
         var mine = ctl = new AbortController(), say = el('p', 'Price_Busy', 'Reading the map\u2026'); say.setAttribute('role', 'status');
