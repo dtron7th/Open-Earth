@@ -1,4 +1,4 @@
-/* Open Earth - the Buy button on the map, and the buy history in the Estimated price tab.
+/* Open Earth - the Buy button on the map, and the buy history in the Properties tab.
    The Buy button opens a small window: type the ID of an area, the AI estimates what it costs (price.js), then Buy area or Close.
    Buying unlocks Clear selected area and Clear building in selected area (clear.js) for that land. It is a purchase inside Open Earth only:
    no money is charged. What was bought is kept on this tablet with its outline, so land added to an area later still has to be bought. */
@@ -112,7 +112,7 @@
         rise(b);
     };
 
-    // ================= the buy history, at the top of the Estimated price tab =================
+    // ================= the buy history, at the top of the Properties tab =================
     var nameOf = function (b) { var now = F.list().filter(function (f) { return f.pin && String(f.pin.id) === String(b.id); })[0]; return now && now.pin.name || b.name; }; // the pin may have a new name since
     var panel = function () {
         if (!list.length) { return null; }

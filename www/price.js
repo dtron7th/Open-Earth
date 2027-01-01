@@ -1,4 +1,4 @@
-/* Open Earth - Get estimated price for property: the button under "AI Builder", and the Estimated price tab in the left bar.
+/* Open Earth - Get estimated price for property: the button under "AI Builder", and the Properties tab in the left bar.
    The size of the selected area and its mapped buildings come from Open Earth, the address from OpenStreetMap (Photon). Claude then looks
    online for what the land and buildings are worth (ai.js, needs the Pro key), and the answer goes to the tab. Estimates are kept on this tablet. */
 (function () {

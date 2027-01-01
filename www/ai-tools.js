@@ -100,7 +100,7 @@
     var price = async function (q, signal) {
         if (F.areas().length !== 1) { fail('Exactly one area must be selected. Ask the person to press the Fields button and tap the land'); }
         var p = await window.Open_Earth_Price.ask(signal); T.edited = true;
-        return { typical: p.usd[0], low: p.usd[1], high: p.usd[2], currency: p.currency, land: p.land, building: p.building, confidence: p.confidence, property: p.property, address: p.address || p.map, method: p.method, similar: p.comps, sources: p.sources, note: 'The person sees the full result in the Estimated price tab. Keep your answer short.' };
+        return { typical: p.usd[0], low: p.usd[1], high: p.usd[2], currency: p.currency, land: p.land, building: p.building, confidence: p.confidence, property: p.property, address: p.address || p.map, method: p.method, similar: p.comps, sources: p.sources, note: 'The person sees the full result in the Properties tab on the left. Keep your answer short.' };
     };
     var RUN = { get_map: getMap, go_to: goTo, build: build, change_built: function (q) { var m = B.edit(q), o = B.overlaps(m), out = { ids: m.map(function (x) { return x.id; }) }; T.edited = true; if (o.length) { out.warnings = o; } return out; },
         view_built: function (q) { return { picture: B.picture(q.ids, F.areas()) }; }, clear_land: clear, estimate_price: price, set_map: setMap };
