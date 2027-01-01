@@ -2107,9 +2107,10 @@
 
     // =====================================================================
     //  HEIGHT MAP  -  the ground painted by its height: black is the lowest ground on screen, white the highest.
-    //  Made from the same height pictures as the 3D ground, laid between the satellite photo and the borders.
+    //  Scan city: made from the same height pictures as the 3D ground, laid between the satellite photo and the borders.
+    //  Google 3D: the graphics chip shades every point of the city by its own height, roofs and trees too. Black and white stand for the same ground heights.
     // =====================================================================
-    var heights = { on: false, strength: 0.85, layer: null, old: [], low: 0, high: 0, seen: '', timer: null, run: 0 };
+    var heights = { on: false, strength: 0.85, layer: null, old: [], low: 0, high: 0, seen: '', timer: null, run: 0, shader: null, credited: false };
     var HeightPaint = function (low, high) {
         this.low = low; this.high = high;
         this.tilingScheme = new C.WebMercatorTilingScheme(); this.rectangle = this.tilingScheme.rectangle;
@@ -2185,8 +2186,36 @@
         };
         if (heights.old.length) { wait(); }
     };
+    // how high a point is: near the ground from its place beside the camera, because a place on Earth is too big a number to be exact in a shader
+    var HEIGHT_SHADER = 'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {\n vec3 p = fsInput.attributes.positionEC; float h;\n' +
+        ' if (u_eye < 20000.0) { float r = u_round + u_eye, s = 2.0 * r * dot(p, czm_viewRotation * u_up) + dot(p, p); h = u_eye + s / (sqrt(r * r + s) + r); }\n' +
+        ' else { vec3 w = fsInput.attributes.positionWC, q = w / vec3(6378137.0, 6378137.0, 6356752.3142); float k = length(q); h = (k - 1.0) * length(w) / k; }\n' +
+        ' float v = clamp((h - u_low) / (u_high - u_low), 0.0, 1.0);\n' +
+        ' vec3 n = cross(dFdx(p), dFdy(p)); float l = length(n); v *= l > 0.0 ? mix(0.7, 1.0, abs(dot(n / l, czm_viewRotation * u_up))) : 1.0;\n' + // walls a little darker, so buildings keep their shape
+        ' vec3 photo = pow(max(material.diffuse, vec3(0.0)), vec3(1.0 / 2.2)); material.diffuse = pow(mix(photo, vec3(v), u_strength), vec3(2.2));\n}';
+    var shadeEye = function () { // before every picture: where the camera is
+        var s = heights.shader; if (!s || !photoreal) { return; }
+        var g = camera.positionCartographic, e = Math.sin(g.latitude), k = 1 - 0.00669437999 * e * e, N = 6378137 / Math.sqrt(k);
+        s.setUniform('u_eye', g.height); s.setUniform('u_up', C.Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(g, new C.Cartesian3())); s.setUniform('u_round', Math.sqrt(N * N * (1 - 0.00669437999) / k));
+    };
+    var shadeGoogle = function (r) {
+        var s = heights.shader, F = C.UniformType.FLOAT, N = geoidAt(pose.lon, pose.lat); // Google's city stands on the ellipsoid, heights count from the sea
+        if (!s) {
+            s = heights.shader = new C.CustomShader({ fragmentShaderText: HEIGHT_SHADER, uniforms: { u_low: { type: F, value: 0 }, u_high: { type: F, value: 1 }, u_strength: { type: F, value: heights.strength }, u_eye: { type: F, value: 0 }, u_round: { type: F, value: R }, u_up: { type: C.UniformType.VEC3, value: new C.Cartesian3(0, 0, 1) } } });
+            scene.preRender.addEventListener(shadeEye);
+        }
+        heights.low = r.low; heights.high = r.high; s.setUniform('u_low', r.low + N); s.setUniform('u_high', r.high + N); s.setUniform('u_strength', heights.strength); shadeEye();
+        if (googleTiles.customShader !== s) { googleTiles.customShader = s; }
+        if (!creditsAdded && !heights.credited) { heights.credited = true; credit('Elevation: Mapzen, AWS Terrain Tiles'); } // black and white come from there
+        document.dispatchEvent(new CustomEvent('Open_Earth_Heights', { detail: { low: Math.round(r.low), high: Math.round(r.high) } })); scene.requestRender();
+    };
+    var swapHeights = function () { // the map changed between Scan city and Google 3D
+        if (googleTiles && googleTiles.customShader && !(heights.on && photoreal)) { googleTiles.customShader = undefined; }
+        if (photoreal && heights.layer) { heights.old.push(heights.layer); heights.layer = null; clearHeights(); }
+        heights.seen = ''; heights.run++; if (heights.on) { measureHeights(); }
+    };
     var measureHeights = function () { // when the camera has stopped somewhere new
-        if (!heights.on || photoreal || !box.clientWidth || performance.now() - movedAt < 350) { return; }
+        if (!heights.on || !box.clientWidth || performance.now() - movedAt < 350) { return; }
         var seen = [pose.lon.toFixed(7), pose.lat.toFixed(7), Math.round(pose.h), pose.heading.toFixed(3), pose.pitch.toFixed(3), box.clientWidth, box.clientHeight].join();
         if (seen === heights.seen) { return; }
         heights.seen = seen;
@@ -2195,7 +2224,7 @@
             if (run !== heights.run || !heights.on) { return; }
             if (!r) { setTimeout(function () { if (run === heights.run) { heights.seen = ''; } }, 3000); return; } // offline: try again
             var span = Math.max(r.high - r.low, heights.high - heights.low) * 0.08;
-            if (!heights.layer || Math.abs(r.low - heights.low) > span || Math.abs(r.high - heights.high) > span) { paintHeights(r); }
+            if (!(photoreal ? googleTiles.customShader : heights.layer) || Math.abs(r.low - heights.low) > span || Math.abs(r.high - heights.high) > span) { if (photoreal) { shadeGoogle(r); } else { paintHeights(r); } }
         });
     };
     var showHeights = function (on) {
@@ -2205,8 +2234,8 @@
         if (on) {
             heights.timer = setInterval(measureHeights, 250);
             measureHeights();
-            if (photoreal) { showMessage('The height map shows in Scan city - switch in Layers', 5000); }
         } else {
+            if (googleTiles) { googleTiles.customShader = undefined; }
             if (heights.layer) { heights.old.push(heights.layer); heights.layer = null; }
             clearHeights();
         }
@@ -2256,7 +2285,7 @@
         win.querySelector('.Open_Earth_Credits_Button').hidden = on;
         credits.classList.toggle('Open_Earth_Credits_Folded', !on); // Google's credits have to stay in view
         if (!on) { openData(); }
-        cityWanted = true; labelsFor = -1; viewChanged(); scene.requestRender();
+        cityWanted = true; labelsFor = -1; viewChanged(); swapHeights(); scene.requestRender();
         document.dispatchEvent(new CustomEvent('Open_Earth_View', { detail: { google: on, hasGoogle: !!googleTiles } }));
     };
     var startPhotoreal = function () { // Google's textured 3D tiles
@@ -2441,7 +2470,7 @@
         GOOGLE_MAPS_KEY = /^AIza/.test(key) ? key : ''; CESIUM_ION_TOKEN = key && !GOOGLE_MAPS_KEY ? key : '';
         keyBox.hidden = true; keyInput.value = '';
         if (!ready) { return; }
-        if (googleTiles) { scene.primitives.remove(googleTiles); googleTiles = photoreal = null; }
+        if (googleTiles) { scene.primitives.remove(googleTiles); googleTiles = photoreal = null; heights.seen = ''; }
         if (!key) { stopOsm(); openData(); cityWanted = true; viewChanged(); showMessage('Showing the free open data', 3000); return; }
         if (!GOOGLE_MAPS_KEY) { stopOsm(); showMessage('Loading 3D Tiles buildings...'); startOsm().then(function () { hideMessage(); viewChanged(); }); return; }
         showMessage('Loading Google 3D...');
@@ -2564,6 +2593,7 @@
         },
         heightsStrength: function (v) { // 0 to 1: how much of the photo the height map covers
             heights.strength = clamp(v, 0, 1);
+            if (heights.shader) { heights.shader.setUniform('u_strength', heights.strength); scene.requestRender(); }
             if (heights.layer) { heights.layer.alpha = heights.strength; heights.old.forEach(function (l) { l.alpha = heights.strength; }); scene.requestRender(); }
         },
         google: function (on) {
