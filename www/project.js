@@ -258,13 +258,21 @@
         if (e && !busy) { priced(p, e, body); } else if (saved[p.key] && !busy && p.buildings.length && !error) { body.appendChild(el('p', 'Buy_Note', 'The project changed after its last price. Get a new one.')); }
         foot.appendChild(act('Close Window', 'Project_Close', close)); box.appendChild(head); box.appendChild(body); box.appendChild(foot); body.scrollTop = top;
     };
-    // drag it by its top. Where it was put is where it opens next; its top always stays within reach
-    var spot = null, grab = null; // spot: where it was put; grab: the drag that is going on
-    var place = function () { if (!spot || box.hidden) { return; } var m = box.parentNode; spot = [Math.max(120 - box.offsetWidth, Math.min(m.clientWidth - 120, spot[0])), Math.max(0, Math.min(m.clientHeight - 60, spot[1]))]; box.style.left = spot[0] + 'px'; box.style.top = spot[1] + 'px'; box.style.right = 'auto'; };
-    box.addEventListener('pointerdown', function (e) { if (grab || e.button || !e.target.closest('.Project_Head')) { return; } e.preventDefault(); var r = box.getBoundingClientRect(), k = r.width / box.offsetWidth || 1; grab = { id: e.pointerId, x: e.clientX, y: e.clientY, left: box.offsetLeft, top: box.offsetTop, k: k }; try { box.setPointerCapture(e.pointerId); } catch (x) { /* it is gone already */ } box.classList.add('Dragging'); });
-    box.addEventListener('pointermove', function (e) { if (!grab || e.pointerId !== grab.id) { return; } spot = [grab.left + (e.clientX - grab.x) / grab.k, grab.top + (e.clientY - grab.y) / grab.k]; place(); });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { box.addEventListener(n, function (e) { if (grab && e.pointerId === grab.id) { grab = null; box.classList.remove('Dragging'); } }); });
-    new ResizeObserver(place).observe(box.parentNode);
+    // drag it by its top. Where it was put is where it opens next; its top always stays within reach. Let go next to an edge of the map, it snaps to it
+    // and stays there when the map changes size. At the right edge it stops beside the map buttons, at the bottom above the map credits
+    var spot = null, grab = null, held = {}, SNAP = 56, GAP = 14; // spot: where it was put; grab: the drag that is going on; held: the edges it is snapped to
+    var edges = function () {
+        var m = box.parentNode, k = m.getBoundingClientRect(), z = k.width / m.clientWidth || 1, w = box.offsetWidth, h = box.offsetHeight, c = m.querySelector('.Open_Earth_Controls').getBoundingClientRect(), i = m.querySelector('.Open_Earth_Corner').getBoundingClientRect();
+        var right = (c.left - k.left) / z - 12 - w, x = spot[0] + w / 2 > m.clientWidth / 2 && held.x !== 'left' || held.x === 'right' ? right : GAP, low = i.width && x < (i.right - k.left) / z && x + w > (i.left - k.left) / z ? (i.top - k.top) / z - 8 : m.clientHeight - GAP; return { left: GAP, right: Math.max(GAP, right), top: GAP, bottom: Math.max(GAP, low - h) };
+    };
+    var snap = function () { // after a drag: the nearest edge on each side, when there is one close by
+        var e = edges(), pick = function (v, a, b) { var p = Math.abs(v - e[a]) <= Math.abs(v - e[b]) ? a : b; return Math.abs(v - e[p]) < SNAP ? p : ''; }; held = { x: pick(spot[0], 'left', 'right'), y: pick(spot[1], 'top', 'bottom') }; if (held.x || held.y) { box.classList.add('Snapping'); setTimeout(function () { box.classList.remove('Snapping'); }, 220); } place();
+    };
+    var place = function () { if (!spot || box.hidden) { return; } var m = box.parentNode; if (!grab && (held.x || held.y)) { var e = edges(); if (held.x) { spot[0] = e[held.x]; } if (held.y) { spot[1] = e[held.y]; } } spot = [Math.max(120 - box.offsetWidth, Math.min(m.clientWidth - 120, spot[0])), Math.max(0, Math.min(m.clientHeight - 60, spot[1]))]; box.style.left = spot[0] + 'px'; box.style.top = spot[1] + 'px'; box.style.right = 'auto'; };
+    box.addEventListener('pointerdown', function (e) { if (grab || e.button || !e.target.closest('.Project_Head')) { return; } e.preventDefault(); var r = box.getBoundingClientRect(), k = r.width / box.offsetWidth || 1; grab = { id: e.pointerId, x: e.clientX, y: e.clientY, left: box.offsetLeft, top: box.offsetTop, k: k, moved: false }; try { box.setPointerCapture(e.pointerId); } catch (x) { /* it is gone already */ } box.classList.add('Dragging'); });
+    box.addEventListener('pointermove', function (e) { if (!grab || e.pointerId !== grab.id || !grab.moved && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 4) { return; } grab.moved = true; spot = [grab.left + (e.clientX - grab.x) / grab.k, grab.top + (e.clientY - grab.y) / grab.k]; place(); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { box.addEventListener(n, function (e) { if (grab && e.pointerId === grab.id) { var moved = grab.moved; grab = null; box.classList.remove('Dragging'); if (moved) { snap(); } } }); });
+    var sized = new ResizeObserver(function () { if (!grab) { place(); } }); sized.observe(box.parentNode); sized.observe(box); // also when a price makes the window taller
     var open = function (p) { if (!now || now.key !== p.key) { error = ''; } now = p; box.hidden = false; draw(); place(); };
     var close = function () { var was = !box.hidden; box.hidden = true; now = null; clearTimeout(waiting); return was; }; // a running search goes on, and says when it is ready
     var again = function () { // what is built, bought or cleared has changed while the window is open
