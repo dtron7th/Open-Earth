@@ -37,6 +37,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ApkUpdatePlugin.class);
         // pictures copied in another app, for the AI chat
         registerPlugin(ClipImagePlugin.class);
+        // blueprints go to Xuan CAD
+        registerPlugin(XuanCadPlugin.class);
         super.onCreate(savedInstanceState);
         fullScreen();
 

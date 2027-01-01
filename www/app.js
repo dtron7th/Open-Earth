@@ -374,6 +374,7 @@
     // ================= Android back button (used by updater.js) =================
     window.__openEarthBack = function () {
         if (window.Open_Earth_AI.close() || window.Open_Earth_Buy.close()) { return true; }
+        if (window.Open_Earth_Blueprint.close() || window.Open_Earth_Project.close()) { return true; }
         if (window.Open_Earth_Fields.closeMenu()) { return true; }
         if (!listBox.hidden) { closeList(); input.blur(); return true; }
         if (!agent.hidden) { toggleAgent(false); return true; }

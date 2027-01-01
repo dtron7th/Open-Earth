@@ -311,7 +311,7 @@
     var soon = function (ms) { if (!asked && O) { asked = true; setTimeout(sync, ms || 0); } };
     var change = function (next, name) { // every edit comes through here
         var was = list; list = next; if (!save()) { list = was; save(); fail('This tablet has no room left to keep more. Delete something that was built first'); }
-        window.Open_Earth_History.note('build', name); quiet = 12; asked = false; soon(); draw();
+        window.Open_Earth_History.note('build', name); quiet = 12; asked = false; soon(); draw(); document.dispatchEvent(new CustomEvent('Open_Earth_Built')); // project.js looks again
     };
 
     // ================= for the AI =================
@@ -405,7 +405,7 @@
     };
     var fly = function (items) { var c = center(items); window.Open_Earth_App.lookAt(c.lon, c.lat, Math.max(50, c.size * 1.35, c.tall * 3.2), 25, 32); };
 
-    window.Open_Earth_History.add('build', { copy: function () { return list; }, put: function (was) { list = was; save(); quiet = 12; asked = false; soon(); draw(); } });
+    window.Open_Earth_History.add('build', { copy: function () { return list; }, put: function (was) { list = was; save(); quiet = 12; asked = false; soon(); draw(); document.dispatchEvent(new CustomEvent('Open_Earth_Built')); } });
     document.addEventListener('Open_Earth_Ready', function () {
         O = window.Sozin_Open_Earth.tools; C = window.Cesium;
         // painted ground looks for the terrain between two heights. Scan city counts from the sea, the library's table from the ellipsoid: make room for the difference
@@ -414,6 +414,6 @@
         setInterval(function () { if (!document.hidden && list.length) { soon(); } }, 2000);
     });
     document.addEventListener('Open_Earth_View', function () { quiet = 12; soon(); });
-    window.Open_Earth_Build = { add: add, edit: edit, list: function () { return list; }, find: find, overlaps: overlaps, picture: picture, center: center, fly: fly, bounds: bounds, tall: tall, footprint: footprint, metresAt: metresAt, mapAt: mapAt, relative: relative, meet: meet, models: function () { return live; } };
+    window.Open_Earth_Build = { add: add, edit: edit, list: function () { return list; }, find: find, overlaps: overlaps, picture: picture, center: center, fly: fly, bounds: bounds, tall: tall, footprint: footprint, outline: outline, size: area, within: within, metresAt: metresAt, mapAt: mapAt, relative: relative, meet: meet, models: function () { return live; } };
     draw();
 })();

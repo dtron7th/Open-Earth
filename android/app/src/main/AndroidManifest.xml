@@ -37,6 +37,9 @@
         </provider>
     </application>
 
+    <!-- Xuan CAD, so a blueprint can be exported to it -->
+    <queries><package android:name="com.sozinx.edgecad" /></queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
