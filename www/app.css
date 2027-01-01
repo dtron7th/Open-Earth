@@ -382,9 +382,34 @@ svg.Fill { stroke: none; }
 .Blueprint_Head, .Blueprint_Foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); }
 .Blueprint_Title { flex: 1; min-width: 0; color: var(--bright); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .Blueprint_Head .Small_Button, .Blueprint_Foot .Small_Button { flex: none; min-width: 40px; min-height: 38px; }
-.Blueprint_Sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.Blueprint_Main { flex: 1; min-height: 0; display: flex; }
+/* the numbered tabs of the lot and the floors, on the blueprint itself */
+.Blueprint_Tabs { flex: none; width: 168px; padding: 14px 8px; overflow-y: auto; border-right: 1px solid #ffffff2e; background: #0a2c5c; }
+.Blueprint_Count { margin: 0 0 10px 8px; color: #a9c8f0; font-size: 12px; }
+.Blueprint_Tab { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-bottom: 4px; padding: 6px 8px; border: none; border-radius: 8px; background: none; color: #eaf3ff; text-align: left; }
+.Blueprint_Tab:hover { background: #ffffff12; }
+.Blueprint_Tab i { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1.5px solid #eaf3ff; border-radius: 50%; font-size: 14px; font-style: normal; font-weight: 600; }
+.Blueprint_Tab.On { background: #ffffff1f; color: #fff; font-weight: 600; }
+.Blueprint_Tab.On i { background: #fff; color: #0d3b78; }
+.Blueprint_Name { min-width: 0; overflow-wrap: anywhere; }
+.Blueprint_Name small { display: block; color: #a9c8f0; font-size: 11px; font-weight: 400; line-height: 1.3; }
+.Blueprint_Sheet { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .Blueprint_Sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .Blueprint_Sheet canvas:active { cursor: grabbing; }
+/* the information tab */
+.Blueprint_Info { position: absolute; inset: 0; overflow-y: auto; padding: 22px; background: #0d3b78; color: #eaf3ff; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.Info_Head { max-width: 760px; margin-bottom: 18px; }
+.Info_Head h3 { margin: 0 0 8px; color: #fff; font-size: 17px; font-weight: 600; }
+.Info_Head p { margin: 0 0 12px; }
+.Info_Head .Key_Form p { color: #eaf3ff; }
+.Info_Grid { columns: 330px; column-gap: 14px; }
+.Info_Card { break-inside: avoid; margin: 0 0 14px; padding: 14px 16px; border: 1px solid #eaf3ff66; border-radius: 4px; background: #0a2c5c; }
+.Info_Card h4 { margin: 0 0 6px; color: #fff; font-size: 14px; font-weight: 600; }
+.Info_Card dl { display: grid; grid-template-columns: minmax(90px, 2fr) 3fr; margin: 0; font-size: 13px; }
+.Info_Card dt, .Info_Card dd { margin: 0; padding: 6px 0; border-top: 1px solid #ffffff1f; overflow-wrap: anywhere; }
+.Info_Card dt { padding-right: 12px; color: #a9c8f0; }
+.Info_Card dd a { display: block; color: #8ec5ff; font-size: 11px; }
+.Info_End { max-width: 760px; margin: 4px 0 0; color: #a9c8f0; font-size: 12px; }
 .Blueprint_Note { position: absolute; left: 50%; top: 14px; display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100% - 28px)); padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #252526f2; box-shadow: 0 10px 30px #0008; transform: translateX(-50%); }
 .Blueprint_Note p { margin: 0; line-height: 1.5; }
 .Blueprint_Note .Small_Button { flex: none; }

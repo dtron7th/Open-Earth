@@ -2387,6 +2387,7 @@
                 scene: scene, box: box, pose: pose, photoTile: photoTile, mapTile: mapTile, say: showMessage, hush: hideMessage,
                 above: function () { return pose.h - (surfaceHeight(pose.lon, pose.lat) || 0); }, isGoogle: function () { return !!photoreal; },
                 groundUnder: groundUnder, groundHeight: function (lon, lat) { return photoreal ? softGround(lon, lat) : scene.globe.getHeight(new C.Cartographic(lon, lat)); },
+                seaHeight: function (lon, lat) { var h = photoreal ? softGround(lon, lat) : scene.globe.getHeight(new C.Cartographic(lon, lat)); return h === undefined ? undefined : photoreal ? h - geoidAt(lon, lat) : h; }, // above the sea, for area-info.js
                 // for clear.js
                 photo: scene.imageryLayers.get(0), footprints: footprints, redraw: redrawGround, gone: gone,
                 cityHeight: function (lon, lat) { try { return photoreal ? photoreal.getHeight(new C.Cartographic(lon, lat), scene) : undefined; } catch (e) { return undefined; } },

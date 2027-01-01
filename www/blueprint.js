@@ -181,15 +181,15 @@
             var best = null, way = [[0, 0]]; [0.12, 0.25, 0.4, 0.55, 0.75].forEach(function (r) { for (var i = 0; i < 8; i++) { way.push([r * Math.cos(i * Math.PI / 4), r * Math.sin(i * Math.PI / 4)]); } }); // a little to the side when it stands in a wall
             way.some(function (v) { var at = [t.at[0] + v[0], t.at[1] + v[1]], k = ok(at); if (k) { best = at; stands.push(k); } return !!k; }); if (best) { thing(D, { type: t.type, at: best, size: t.size, turn: t.turn }); }
         });
-        D.indoors = indoors; D.rooms = rooms; D.stands = stands; D.edge = boxOf([].concat.apply([], f.loops.map(function (l) { return l.map(function (e) { return e.a; }); }))); return D;
+        D.outs = doors.filter(function (d) { return d.w.outer && d.type !== 'opening'; }).map(function (d) { return { a: on(d.w, d.g[0]), b: on(d.w, d.g[1]), type: d.type }; }); D.indoors = indoors; D.rooms = rooms; D.stands = stands; D.edge = boxOf([].concat.apply([], f.loops.map(function (l) { return l.map(function (e) { return e.a; }); }))); return D;
     };
     var nameRooms = function (D, k) { // k: paper units in a metre. The name stands where there is most room
         D.rooms.forEach(function (r) {
             var b = boxOf(r.p), best = null, most = -1, n = 15; for (var i = 1; i < n; i++) { for (var j = 1; j < n; j++) { var p = [b[0] + (b[2] - b[0]) * i / n, b[1] + (b[3] - b[1]) * j / n]; if (!within(r.p, p) || !D.indoors(p)) { continue; } var d = toRing(p, r.p); D.stands.forEach(function (s) { var e = Math.hypot(Math.max(s[0] - p[0], 0, p[0] - s[2]), Math.max(s[1] - p[1], 0, p[1] - s[3])); d = Math.min(d, e * 1.1 + 0.02); }); if (d > most) { most = d; best = p; } } } if (!best) { return; }
             var left = best[0], right = best[0]; while (within(r.p, [left - 0.1, best[1]]) && best[0] - left < 30) { left -= 0.1; } while (within(r.p, [right + 0.1, best[1]]) && right - best[0] < 30) { right += 0.1; } var room = 2 * Math.min(best[0] - left, right - best[0]) - 0.25, tall = b[3] - b[1] - 0.2;
-            var words = r.name.toUpperCase().split(' '), rows = [r.name.toUpperCase()]; if (words.length > 1 && wide(rows[0], 8 / k) > room) { var m = Math.ceil(words.length / 2); rows = [words.slice(0, m).join(' '), words.slice(m).join(' ')]; }
+            var words = r.name.toUpperCase().split(' '), rows = [r.name.toUpperCase()]; if (words.length > 1 && wide(rows[0], 13 / k) > room) { var m = Math.ceil(words.length / 2); rows = [words.slice(0, m).join(' '), words.slice(m).join(' ')]; }
             var straight = r.p.length === 4 && r.p.every(function (v, i) { var w = r.p[(i + 1) % 4]; return Math.abs(v[0] - w[0]) < 0.02 || Math.abs(v[1] - w[1]) < 0.02; }), under = straight ? feet(b[2] - b[0]) + ' \u00d7 ' + feet(b[3] - b[1]) : Math.round(size(r.p) * 10.7639) + ' sq ft';
-            var h = 8 / k; rows.forEach(function (t) { h = Math.min(h, 8 / k * room / wide(t, 8 / k)); }); h = Math.max(h, 2 / k); var small = Math.min(h * 0.72, h * 0.72 * room / wide(under, h * 0.72)), both = tall > h * 1.5 * rows.length + small * 1.6 && small * k > 1.8, all = h * 1.5 * (rows.length - 1) + (both ? small * 1.9 : 0), y = best[1] + all / 2;
+            var h = 13 / k; rows.forEach(function (t) { h = Math.min(h, 13 / k * room / wide(t, 13 / k)); }); h = Math.max(h, 2 / k); var small = Math.min(h * 0.72, h * 0.72 * room / wide(under, h * 0.72)), both = tall > h * 1.5 * rows.length + small * 1.6 && small * k > 1.8, all = h * 1.5 * (rows.length - 1) + (both ? small * 1.9 : 0), y = best[1] + all / 2;
             rows.forEach(function (t) { D.text('ROOM NAMES', [best[0], y], h, t); y -= h * 1.5; }); if (both) { D.text('ROOM NAMES', [best[0], y + h * 1.5 - small * 1.9], small, under); }
         });
     };
@@ -217,32 +217,57 @@
         D.labels = labels; D.above = above; return D;
     };
     var nameSite = function (D, k) {
-        D.lots.forEach(function (q) { var long = q.map(function (a, i) { return [a, q[(i + 1) % q.length]]; }).sort(function (a, b) { return near(b[0], b[1]) - near(a[0], a[1]); }).slice(0, 24); long.forEach(function (s) { if (near(s[0], s[1]) * k > 24) { D.dim(s[1], s[0], 13 / k, 5 / k); } }); });
+        D.lots.forEach(function (q) { var long = q.map(function (a, i) { return [a, q[(i + 1) % q.length]]; }).sort(function (a, b) { return near(b[0], b[1]) - near(a[0], a[1]); }).slice(0, 24); long.forEach(function (s) { if (near(s[0], s[1]) * k > 24) { D.dim(s[1], s[0], 15 / k, 7.5 / k); } }); });
         var taken = [], free = function (c, w, h) { var b = [c[0] - w / 2, c[1] - h, c[0] + w / 2, c[1] + h]; if (taken.some(function (t) { return t[0] < b[2] && t[2] > b[0] && t[1] < b[3] && t[3] > b[1]; })) { return false; } taken.push(b); return true; };
         D.labels.sort(function (a, b) { return (b.strong ? 1e9 : b.p ? size(b.p) : 0) - (a.strong ? 1e9 : a.p ? size(a.p) : 0); }).forEach(function (l) {
-            var t = l.t.toUpperCase(), h = (l.strong ? 8 : 7) / k, w = wide(t, h), spots = []; if (l.at) { spots.push(l.at); }
+            var t = l.t.toUpperCase(), h = (l.strong ? 10 : 9) / k, w = wide(t, h), spots = []; if (l.at) { spots.push(l.at); }
             else { var b = boxOf(l.p); for (var i = 1; i < 12; i++) { for (var j = 1; j < 12; j++) { var q = [b[0] + (b[2] - b[0]) * i / 12, b[1] + (b[3] - b[1]) * j / 12]; var row = [q, [q[0] - w / 2, q[1]], [q[0] + w / 2, q[1]], [q[0] - w / 4, q[1]], [q[0] + w / 4, q[1]]]; if (row.every(function (v) { return within(l.p, v) && !D.above.some(function (a) { return a.n > l.n && within(a.r, v); }); })) { q.room = D.above.reduce(function (m, a) { return a.n > l.n ? Math.min(m, toRing(q, a.r)) : m; }, toRing(q, l.p)); spots.push(q); } } } spots.sort(function (a, c) { return c.room - a.room; }); }
             spots.some(function (c) { if (!free(c, w, h)) { return false; } D.text('SITE NAMES', c, h, t); return true; });
         });
     };
 
     // ================= the sheet: where every drawing stands on the paper =================
-    var W = 1600, EDGE = 54, UNDER = 46; // paper units; EDGE: room for measures around a drawing, UNDER: for its title
+    var W = 1600, EDGE = 54, UNDER = 46, MOST = 60, tab = 0; // paper units; EDGE: room for measures around a drawing, UNDER: for its title. A building with more than MOST floors shows floors that are alike as one
+    // the front, side and back views, with the height of every floor on the left and the levels on the right
+    var COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+    var views = function (s, ground, e, of, page, inner) {
+        var sets = now.sets.map(function (q) { return q.o; }), around = now.p.buildings.filter(function (o) { // signs and canopies that stand on or against this building
+            if (sets.indexOf(o) >= 0 || PR.floorsOf(o) && PR.floorsOf(o).floors[0].area > 9) { return false; } var f = B.relative(o, s.o.o); return B.footprint(o).some(function (r) { return r.some(function (p) { p = s.f.plan(f(p)); return p[0] > e[0] - 1 && p[0] < e[2] + 1 && p[1] > e[1] - 1 && p[1] < e[3] + 1; }); });
+        });
+        var m = window.Open_Earth_Views.make(s, around, ground.outs), n = m.front, right = [-n[1], n[0]], last = s.f.floors[s.f.floors.length - 1], across = Math.abs(n[0]) > 0.5; s.size = { height: m.top, width: across ? e[3] - e[1] : e[2] - e[0], length: across ? e[2] - e[0] : e[3] - e[1] };
+        var made = [['Front view', n], ['Left side view', [-right[0], -right[1]]], ['Right side view', right], ['Back view', [-n[0], -n[1]]]].map(function (v) { var D = new Drawing(); window.Open_Earth_Views.visible(m.faces, v[1]).forEach(function (l) { D.line(l.window ? 'VIEW WINDOWS' : 'VIEW LINES', l.a, l.b); }); return { D: D, name: v[0], n: v[1], box: D.box() }; });
+        var k = Math.min.apply(null, made.map(function (v) { return Math.min((W - 52 - 2 * EDGE - 320) / Math.max(1, v.box[2] - v.box[0]), (inner - 2 * EDGE - UNDER) / Math.max(1, m.top)); }));
+        made.forEach(function (v) {
+            var D = v.D, b = v.box, x0 = b[0], x1 = b[2], r = [-v.n[1], v.n[0]], c = [[e[0], e[1]], [e[2], e[1]], [e[2], e[3]], [e[0], e[3]]].map(function (p) { return p[0] * r[0] + p[1] * r[1]; }), w0 = Math.min.apply(null, c), w1 = Math.max.apply(null, c), levels = s.f.floors.map(function (f) { return [f.z, 'Floor ' + f.n]; }).concat([[last.z + last.height, 'Top of floor ' + last.n]]);
+            D.line('GROUND LINE', [x0 - 40 / k, 0], [x1 + 40 / k, 0]); D.box0 = [x0, 0, x1, m.top]; if (m.top - levels[levels.length - 1][0] > 0.3) { levels.push([m.top, 'Highest point']); }
+            levels.forEach(function (l, i) { var tight = i && (l[0] - levels[i - 1][0]) * k < 15; D.line('LEVELS', [x1 + 10 / k, l[0]], [x1 + 46 / k, l[0]]); if (!tight) { var t = l[1].toUpperCase() + '  ' + feet(l[0]), h = 9 / k; D.text('LEVEL NAMES', [x1 + 52 / k + wide(t, h) / 2, l[0]], h, t); } if (i && (l[0] - levels[i - 1][0]) * k > 5) { D.dim([x0, levels[i - 1][0]], [x0, l[0]], 30 / k, Math.min(10, (l[0] - levels[i - 1][0]) * k * 0.2) / k); } });
+            D.dim([x0, 0], [x0, m.top], 66 / k, 11 / k); D.dim([w0, 0], [w1, 0], -32 / k, 11 / k);
+            var a = Math.atan2(v.n[1], v.n[0]) + s.f.angle * RAD, way = COMPASS[((Math.round((Math.PI / 2 - a) / (Math.PI / 4)) % 8) + 8) % 8]; page(D, v.name, 'Faces ' + way + (of ? ', ' + of : ''), (of ? of + ', ' : '') + v.name + ', faces ' + way, [x0, 0, x1, m.top], k, null, 'view', s);
+        });
+    };
+
+    // every page is a sheet of its own: first the lot, then each floor. Floors of one building have the same scale and place, so walls stay put from tab to tab
     var layout = function () {
-        var p = now.p, H = Math.round(W / Math.max(1.15, Math.min(1.9, view.w / Math.max(1, view.h)))), site = sitePlan(p), cells = [], plans = [];
-        now.sets.forEach(function (s, i) { s.groups.forEach(function (g, j) { var d = now.plans[i], q = d ? readFloor(d.floors[j], g.f) : null; if (q && !q.rooms.length) { q = null; } plans.push({ D: floorPlan(q, g.f), title: titleOf(s, g), north: -s.f.angle, h: g.f.height }); }); });
-        var add = function (D, title, x, y, w, h, k, north) { var b = D.box0; cells.push({ D: D, title: title, x: x, y: y, w: w, h: h, k: k, mx: (b[0] + b[2]) / 2, my: (b[1] + b[3]) / 2, cx: x + w / 2, cy: y + (h - UNDER) / 2, north: north }); };
-        var fit = function (D, w, h) { var b = D.box0 = D.box0 || D.box(); return Math.min((w - 2 * EDGE) / Math.max(1, b[2] - b[0]), (h - 2 * EDGE - UNDER) / Math.max(1, b[3] - b[1])); };
-        var top = 26, foot = 84, inner = H - top - foot - 10, left = plans.length ? 0.42 * (W - 52) : W - 52, right = W - 52 - left, best = [1, 1, 0], n = plans.length;
-        var k = fit(site, left, inner); add(site, 'Site plan', 26, top, left, inner, k, 0); nameSite(site, k);
-        for (var c = 1; c <= n; c++) { var rows = Math.ceil(n / c), z = Math.min.apply(null, plans.map(function (q) { return fit(q.D, right / c, inner / rows); })); if (z > best[2]) { best = [c, rows, z]; } }
-        plans.forEach(function (q, i) { var cw = right / best[0], ch = inner / best[1], D = q.D, b = D.edge; add(D, q.title, 26 + left + cw * (i % best[0]), top + ch * Math.floor(i / best[0]), cw, ch, best[2], q.north); nameRooms(D, best[2]); D.dim([b[0], b[1]], [b[2], b[1]], -24 / best[2], 6 / best[2]); D.dim([b[0], b[1]], [b[0], b[3]], 24 / best[2], 6 / best[2]); });
-        sheet = { w: W, h: H, foot: foot, cells: cells, split: plans.length ? 26 + left : 0 };
+        var p = now.p, H = Math.round(W / Math.max(1.05, Math.min(1.9, view.w / Math.max(1, view.h)))), pages = [], foot = 84, top = 26, inner = H - top - foot - 10, total = now.sets.reduce(function (t, s) { return t + s.f.floors.length; }, 0);
+        var page = function (D, name, under, title, b, k, north, kind, set) { pages.push({ w: W, h: H, foot: foot, name: name, under: under, kind: kind, set: set, cell: { D: D, title: title, x: 26, y: top, w: W - 52, h: inner, k: k, mx: (b[0] + b[2]) / 2, my: (b[1] + b[3]) / 2, cx: W / 2, cy: top + (inner - UNDER) / 2, north: north } }); };
+        var fit = function (b) { return Math.min((W - 52 - 2 * EDGE) / Math.max(1, b[2] - b[0]), (inner - 2 * EDGE - UNDER) / Math.max(1, b[3] - b[1])); };
+        var site = sitePlan(p), b = site.box0 = site.box(), k = fit(b); nameSite(site, k); page(site, 'Lot', p.land.loose ? '' : p.land.name, 'Lot', b, k, 0, 'lot');
+        now.sets.forEach(function (s, i) {
+            var made = [], all = [1e9, 1e9, -1e9, -1e9]; s.groups.forEach(function (g, j) {
+                var d = now.plans[i], q = d ? readFloor(d.floors[j], g.f) : null; if (q && !q.rooms.length) { q = null; }
+                for (var n = g.from; n <= g.to; n += total > MOST ? g.to - g.from + 1 : 1) { var D = floorPlan(q, g.f), c = D.box0 = D.box(); all = [Math.min(all[0], c[0]), Math.min(all[1], c[1]), Math.max(all[2], c[2]), Math.max(all[3], c[3])]; made.push({ D: D, high: g.f.height, name: total > MOST && g.to > g.from ? 'Floors ' + n + ' to ' + g.to : 'Floor ' + n }); }
+            });
+            var k = fit(all), e0 = made[0].D.edge, of = now.sets.length > 1 ? (s.o.name || 'Building') + (s.count > 1 ? ' (' + s.count + ' alike)' : '') : '';
+            made.forEach(function (m) { var D = m.D, b = D.edge; nameRooms(D, k); D.dim([b[0], b[1]], [b[2], b[1]], -26 / k, 8 / k); D.dim([b[0], b[1]], [b[0], b[3]], 26 / k, 8 / k); page(D, m.name, feet(m.high) + ' high' + (of ? ', ' + of : ''), (of ? of + ', ' : '') + m.name + ', ' + feet(m.high) + ' high', all, k, -s.f.angle, 'floor', s); });
+            views(s, made[0].D, e0, of, page, inner);
+        });
+        pages.push({ w: W, h: H, foot: foot, name: 'Information', under: 'The building and the area', kind: 'info' });
+        now.pages = pages; now.total = total; tab = Math.min(tab, pages.length - 1); sheet = pages[tab];
     };
 
     // ================= drawing it blue =================
     var box = el('section', 'Blueprint'), canvas = el('canvas'), g = canvas.getContext('2d'), view = { w: 900, h: 600, z: 1, x: 0, y: 0, d: 1 }, asked = false;
-    var LINE = { WALLS: 0.6, WINDOWS: 0.8, DOORS: 0.9, FIXTURES: 0.65, 'LOT LINE': 2.2, 'SITE PAVING': 0.9, 'SITE PLANTING': 0.6, 'SITE MARKINGS': 0.3, 'SITE WALLS': 0.5, 'SITE TREES': 0.5, 'SITE FURNITURE': 0.5, BUILDING: 1.6, 'BUILDING HATCH': 0.4, DIMENSIONS: 0.6 };
+    var LINE = { 'VIEW LINES': 1.1, 'VIEW WINDOWS': 0.55, 'GROUND LINE': 3, LEVELS: 0.7, WALLS: 0.6, WINDOWS: 0.8, DOORS: 0.9, FIXTURES: 0.65, 'LOT LINE': 2.2, 'SITE PAVING': 0.9, 'SITE PLANTING': 0.6, 'SITE MARKINGS': 0.3, 'SITE WALLS': 0.5, 'SITE TREES': 0.5, 'SITE FURNITURE': 0.5, BUILDING: 1.6, 'BUILDING HATCH': 0.4, DIMENSIONS: 0.6 };
     var SOFT = { FIXTURES: 0.8, 'SITE PLANTING': 0.55, 'SITE MARKINGS': 0.55, 'SITE TREES': 0.6, 'SITE FURNITURE': 0.7, 'BUILDING HATCH': 0.5, DIMENSIONS: 0.8, WINDOWS: 0.95 };
     var words = function (t, x, y, h, turn, align, strong) { // h: how tall a capital is, in paper units
         var px = h / 0.72; if (px * view.z * view.d < 3.5) { return; } g.save(); g.translate(x, y); g.rotate(-(turn || 0)); g.font = (strong ? '600 ' : '') + px + 'px ' + FACE; g.textAlign = align || 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.strokeStyle = '#0d3b78'; g.lineWidth = px * 0.28; g.strokeText(t, 0, h / 2); g.fillText(t, 0, h / 2); g.restore();
@@ -252,7 +277,7 @@
     var paintCell = function (c) {
         var X = function (p) { return c.cx + (p[0] - c.mx) * c.k; }, Y = function (p) { return c.cy - (p[1] - c.my) * c.k; }, path = function (p, closed) { g.beginPath(); p.forEach(function (q, i) { g[i ? 'lineTo' : 'moveTo'](X(q), Y(q)); }); if (closed) { g.closePath(); } };
         var draw = function (e) {
-            g.globalAlpha = SOFT[e.l] || 1; g.lineWidth = LINE[e.l] || 0.7; g.setLineDash(e.l === 'LOT LINE' ? [14, 4, 3, 4] : []); g.strokeStyle = g.fillStyle = '#eaf3ff';
+            g.globalAlpha = SOFT[e.l] || 1; g.lineWidth = LINE[e.l] || 0.7; g.setLineDash(e.l === 'LOT LINE' ? [14, 4, 3, 4] : e.l === 'LEVELS' ? [5, 3] : []); g.strokeStyle = g.fillStyle = '#eaf3ff';
             if (e.k === 'line') { path(e.p); g.stroke(); } else if (e.k === 'poly') { path(e.p, true); if (e.fill) { g.fill(); } g.stroke(); }
             else if (e.k === 'circle') { g.beginPath(); g.arc(X(e.c), Y(e.c), e.r * c.k, 0, 7); g.stroke(); } else if (e.k === 'arc') { g.beginPath(); g.arc(X(e.c), Y(e.c), e.r * c.k, -e.a1, -e.a0); g.stroke(); }
             else if (e.k === 'dim') { var s = dimShape(e), t = e.h * 0.45; path([s.p, s.q]); g.stroke(); s.sides.forEach(function (l) { path(l); g.stroke(); }); [s.p, s.q].forEach(function (p) { var x = s.d[0], y = s.d[1]; path([[p[0] - (x - y) * t, p[1] - (y + x) * t], [p[0] + (x - y) * t, p[1] + (y + x) * t]]); g.stroke(); }); words(feet(near(e.a, e.b)), X(s.text), Y(s.text), e.h * c.k, s.turn); }
@@ -261,26 +286,32 @@
         // title, scale bar and north
         var y = c.y + c.h - 24, bar = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter(function (f) { return f / FT * c.k < 110; }).pop() || 1, w = bar / FT * c.k, x0 = c.x + 26, x1 = c.x + c.w - 52; g.strokeStyle = g.fillStyle = '#eaf3ff'; g.lineWidth = 1.2; words(c.title.toUpperCase(), x0, y - 8, 9, 0, 'left', true); g.beginPath(); g.moveTo(x0, y + 4); g.lineTo(x1 - w - 26, y + 4); g.stroke();
         g.lineWidth = 0.8; g.strokeRect(x1 - w, y, w, 4); g.fillRect(x1 - w, y, w / 2, 4); words('0', x1 - w, y - 6, 4.6); words(bar + ' ft', x1, y - 6, 4.6);
-        g.save(); g.translate(c.x + c.w - 30, y - 4); g.rotate(-c.north * RAD); g.beginPath(); g.arc(0, 0, 11, 0, 7); g.stroke(); g.beginPath(); g.moveTo(0, -15); g.lineTo(5, 5); g.lineTo(0, 1); g.lineTo(-5, 5); g.closePath(); g.fill(); g.restore();
+        if (c.north === null) { return; } g.save(); g.translate(c.x + c.w - 30, y - 4); g.rotate(-c.north * RAD); g.beginPath(); g.arc(0, 0, 11, 0, 7); g.stroke(); g.beginPath(); g.moveTo(0, -15); g.lineTo(5, 5); g.lineTo(0, 1); g.lineTo(-5, 5); g.closePath(); g.fill(); g.restore();
     };
     var paint = function () {
-        asked = false; if (box.hidden || !sheet) { return; } var s = view.d, k = view.z * s; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0a2c5c'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, view.x * s, view.y * s);
+        asked = false; if (box.hidden || !sheet || sheet.kind === 'info') { return; } var s = view.d, k = view.z * s; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0a2c5c'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, view.x * s, view.y * s);
         g.fillStyle = '#0d3b78'; g.fillRect(0, 0, sheet.w, sheet.h); g.lineWidth = 0.5; [20, 100].forEach(function (step, i) { g.strokeStyle = i ? 'rgba(160,200,255,.13)' : 'rgba(160,200,255,.055)'; g.beginPath(); for (var x = step; x < sheet.w; x += step) { g.moveTo(x, 0); g.lineTo(x, sheet.h); } for (var y = step; y < sheet.h; y += step) { g.moveTo(0, y); g.lineTo(sheet.w, y); } g.stroke(); });
-        g.strokeStyle = '#eaf3ff'; g.lineWidth = 2; g.strokeRect(14, 14, sheet.w - 28, sheet.h - 28); g.lineWidth = 1; var y = sheet.h - 14 - sheet.foot + 8; g.beginPath(); g.moveTo(14, y); g.lineTo(sheet.w - 14, y); if (sheet.split) { g.moveTo(sheet.split, 14); g.lineTo(sheet.split, y); } g.stroke();
-        sheet.cells.forEach(paintCell);
-        var p = now.p, lot = P.acres(now.m2), floor = now.sets.reduce(function (t, q) { return t + q.f.area * q.count; }, 0), use = now.plans.map(function (d) { return d && d.use; }).filter(Boolean)[0], cols = [['PROJECT', p.name, use ? use.charAt(0).toUpperCase() + use.slice(1) : ''], ['LOT', p.land.loose ? 'No ID' : p.land.name, lot], ['ADDRESS', now.address || 'Not known', p.origin[0].toFixed(5) + ', ' + p.origin[1].toFixed(5)], ['BUILDING', Math.round(floor * 10.7639).toLocaleString('en-US') + ' sq ft', now.sets.length ? Math.max.apply(null, now.sets.map(function (q) { return q.f.floors.length; })) + (now.sets.length > 1 ? ' floors at most' : ' floor' + (now.sets[0].f.floors.length > 1 ? 's' : '')) : ''], ['OPEN EARTH', now.date, 'Concept by AI, not for construction']], share = [0.24, 0.15, 0.29, 0.14, 0.18], x = 14;
+        g.strokeStyle = '#eaf3ff'; g.lineWidth = 2; g.strokeRect(14, 14, sheet.w - 28, sheet.h - 28); g.lineWidth = 1; var y = sheet.h - 14 - sheet.foot + 8; g.beginPath(); g.moveTo(14, y); g.lineTo(sheet.w - 14, y); g.stroke();
+        paintCell(sheet.cell);
+        var p = now.p, lot = P.acres(now.m2), floor = now.sets.reduce(function (t, q) { return t + q.f.area * q.count; }, 0), one = (sheet.set || now.sets[0] || {}).size, use = now.plans.map(function (d) { return d && d.use; }).filter(Boolean)[0], cols = [['PROJECT', p.name, use ? use.charAt(0).toUpperCase() + use.slice(1) : ''], ['LOT', p.land.loose ? 'No ID' : p.land.name, lot], ['ADDRESS', now.address || 'Not known', p.origin[0].toFixed(5) + ', ' + p.origin[1].toFixed(5)], ['BUILDING', Math.round(floor * 10.7639).toLocaleString('en-US') + ' sq ft' + (now.total ? ', ' + now.total + (now.total > 1 ? ' floors' : ' floor') : ''), one ? 'Height ' + feet(one.height) + '   Width ' + feet(one.width) + '   Length ' + feet(one.length) : ''], ['OPEN EARTH', now.date, 'Concept by AI, not for construction']], share = [0.2, 0.13, 0.25, 0.26, 0.16], x = 14;
         cols.forEach(function (c, i) { var w = (sheet.w - 28) * share[i], cut2 = function (t, h) { while (t.length > 4 && wide(t, h) > w - 26) { t = t.slice(0, -2).trim() + '\u2026'; if (/\u2026.*\u2026/.test(t)) { t = t.replace(/\u2026(?=.)/, ''); } } return t; }; if (i) { g.strokeStyle = '#eaf3ff'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x, sheet.h - 14); g.stroke(); } g.fillStyle = '#a9c8f0'; words(c[0], x + 12, y + 15, 5, 0, 'left'); g.fillStyle = '#ffffff'; words(cut2(c[1], 8.5), x + 12, y + 37, 8.5, 0, 'left', true); g.fillStyle = '#d5e5fb'; words(cut2(c[2], 6.2), x + 12, y + 58, 6.2, 0, 'left'); x += w; });
     };
     var soon = function () { if (!asked) { asked = true; requestAnimationFrame(paint); } };
-    var whole = function () { var k = view.z = Math.min((view.w - 24) / sheet.w, (view.h - 24) / sheet.h); view.x = (view.w - sheet.w * k) / 2; view.y = (view.h - sheet.h * k) / 2; view.all = k; view.fitted = true; soon(); };
-    var zoom = function (by, x, y) { var k = Math.max(view.all * 0.7, Math.min(view.all * 40, view.z * by)); view.x = x - (x - view.x) * k / view.z; view.y = y - (y - view.y) * k / view.z; view.z = k; view.fitted = false; soon(); };
+    var whole = function () { view.fitted = true; if (sheet.kind === 'info') { return; } var k = view.z = Math.min((view.w - 24) / sheet.w, (view.h - 24) / sheet.h); view.x = (view.w - sheet.w * k) / 2; view.y = (view.h - sheet.h * k) / 2; view.all = k; view.fitted = true; soon(); };
+    var zoom = function (by, x, y) { if (sheet.kind === 'info') { return; } var k = Math.max(view.all * 0.7, Math.min(view.all * 40, view.z * by)); view.x = x - (x - view.x) * k / view.z; view.y = y - (y - view.y) * k / view.z; view.z = k; view.fitted = false; soon(); };
 
     // ================= the window =================
-    var act = Buy.act, head = el('div', 'Blueprint_Head'), area = el('div', 'Blueprint_Sheet'), foot = el('div', 'Blueprint_Foot'), title = el('div', 'Blueprint_Title'), note = el('div', 'Blueprint_Note'), redo = act('Draw again', 'Small_Button', function () { if (now) { start(true); } });
+    var act = Buy.act, head = el('div', 'Blueprint_Head'), area = el('div', 'Blueprint_Sheet'), middle = el('div', 'Blueprint_Main'), tabs = el('nav', 'Blueprint_Tabs'), foot = el('div', 'Blueprint_Foot'), title = el('div', 'Blueprint_Title'), note = el('div', 'Blueprint_Note'), redo = act('Draw again', 'Small_Button', function () { if (now) { start(true); } });
     var exporter = act('Export to Xuan CAD', 'Small_Button Main_Button Blueprint_Export', function () { send(); }), said = el('span', 'Blueprint_Said'); said.setAttribute('role', 'status');
     box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Blueprint'); head.appendChild(title); head.appendChild(redo); head.appendChild(act('Close Window', 'Small_Button', function () { close(); })); area.appendChild(canvas); area.appendChild(note);
-    [['\u2212', 'Zoom out', function () { zoom(1 / 1.4, view.w / 2, view.h / 2); }], ['+', 'Zoom in', function () { zoom(1.4, view.w / 2, view.h / 2); }], ['Whole sheet', 'Show the whole sheet', function () { whole(); }]].forEach(function (b) { var e = act(b[0], 'Small_Button', function () { if (sheet) { b[2](); } }); e.title = b[1]; e.setAttribute('aria-label', b[1]); foot.appendChild(e); });
-    foot.appendChild(said); foot.appendChild(exporter); box.appendChild(head); box.appendChild(area); box.appendChild(foot); document.querySelector('.Open_Earth').appendChild(box);
+    [['\u2212', 'Zoom out', function () { zoom(1 / 1.4, view.w / 2, view.h / 2); }], ['+', 'Zoom in', function () { zoom(1.4, view.w / 2, view.h / 2); }], ['Whole sheet', 'Show the whole sheet again', function () { whole(); }]].forEach(function (b) { var e = act(b[0], 'Small_Button', function () { if (sheet) { b[2](); } }); e.title = b[1]; e.setAttribute('aria-label', b[1]); foot.appendChild(e); });
+    foot.appendChild(said); foot.appendChild(exporter); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Lot and floors'); middle.appendChild(tabs); middle.appendChild(area); box.appendChild(head); box.appendChild(middle); box.appendChild(foot); document.querySelector('.Open_Earth').appendChild(box);
+    var list = function () { // the numbers on the left: the lot, then every floor
+        var top = tabs.scrollTop; tabs.innerHTML = ''; if (!now) { return; } tabs.appendChild(el('p', 'Blueprint_Count', now.total ? now.total + (now.total > 1 ? ' floors' : ' floor') + ' found' : 'No floors found'));
+        now.pages.forEach(function (q, i) { var b = act('', 'Blueprint_Tab' + (i === tab ? ' On' : ''), function () { turn(i); }), t = el('span', 'Blueprint_Name', q.name); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === tab); if (q.under) { t.appendChild(el('small', '', q.under)); } b.appendChild(el('i', '', q.kind === 'info' ? 'I' : String(i + 1))); b.appendChild(t); tabs.appendChild(b); });
+        tabs.scrollTop = top; var on = tabs.querySelector('.On'); if (on && (on.offsetTop < tabs.scrollTop || on.offsetTop + on.offsetHeight > tabs.scrollTop + tabs.clientHeight)) { on.scrollIntoView({ block: 'nearest' }); }
+    };
+    var turn = function (i) { if (!now || !now.pages[i]) { return; } tab = i; sheet = now.pages[i]; list(); whole(); show(); if (sheet.kind === 'info' && !AREA.known(now.p) && !wrong) { look(); } };
     var fingers = new Map(), place = function (e) { var r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * view.w / r.width, (e.clientY - r.top) * view.h / r.height]; };
     canvas.addEventListener('pointerdown', function (e) { e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* it is gone already */ } fingers.set(e.pointerId, place(e)); });
     canvas.addEventListener('pointermove', function (e) {
@@ -293,12 +324,32 @@
     canvas.addEventListener('dblclick', function (e) { if (sheet) { var at = place(e); zoom(2, at[0], at[1]); } });
     new ResizeObserver(function () { if (!area.clientWidth || box.hidden) { return; } view.w = area.clientWidth; view.h = area.clientHeight; view.d = (window.devicePixelRatio || 1) * (parseFloat(document.documentElement.style.zoom) || 1); canvas.width = Math.round(view.w * view.d); canvas.height = Math.round(view.h * view.d); if (sheet && view.fitted) { layout(); whole(); } else { soon(); } }).observe(area);
 
+    var AREA = window.Open_Earth_Area_Info, info = el('div', 'Blueprint_Info'), wrong = '', later = false; info.hidden = true; area.appendChild(info); // wrong: why there is no information; later: wanted while Claude was drawing
+    var inform = function () { // the information tab: what is measured, then what Claude found
+        var top = info.scrollTop, p = now.p, d = AREA.known(p), h = AREA.land(p), sea = function (m) { return Math.round(m * FT).toLocaleString('en-US') + ' ft above sea level'; }; info.innerHTML = '';
+        var card = function (name, rows) { var c = el('section', 'Info_Card'), l = el('dl'); c.appendChild(el('h4', '', name)); rows.forEach(function (r) { l.appendChild(el('dt', '', r[0])); var v = el('dd', '', r[1]); if (r[2]) { var a = el('a', '', new URL(r[2]).hostname.replace(/^www\./, '')); a.href = r[2]; a.target = '_blank'; a.rel = 'noopener noreferrer'; v.appendChild(a); } l.appendChild(v); }); c.appendChild(l); grid.appendChild(c); };
+        var head = el('div', 'Info_Head'), grid = el('div', 'Info_Grid'), busy = job && job.key === p.key; head.appendChild(el('h3', '', 'Information: ' + p.name)); info.appendChild(head);
+        if (busy && job.info) { var s = el('p', 'Price_Busy', job.step); s.setAttribute('role', 'status'); head.appendChild(s); head.appendChild(act('Stop', 'Small_Button', function () { if (job) { job.ctl.abort(); } })); }
+        else if (job && !d) { head.appendChild(el('p', 'Price_Busy', 'The AI is still drawing the floor plans. It looks up this area right after that.')); }
+        else if (wrong === 'key') { head.appendChild(AI.keyForm('Information about the area comes from the AI and needs your Pro key. It comes with Open Earth Pro: you find it on our website, on the Open Earth page. The place is sent to Claude (made by Anthropic).', function () { look(); })); }
+        else { if (wrong) { head.appendChild(el('p', 'Price_Error', wrong)); } else if (d && d.summary) { head.appendChild(el('p', '', d.summary)); } if (!job) { head.appendChild(act(d ? 'Update information' : 'Get information', 'Small_Button Main_Button', function () { look(); })); } }
+        info.appendChild(grid);
+        now.sets.forEach(function (s2) { card(now.sets.length > 1 ? 'Size: ' + (s2.o.name || 'building') : 'Building size', [['Height', feet(s2.size.height)], ['Width (front)', feet(s2.size.width)], ['Length (side)', feet(s2.size.length)], ['Floors', String(s2.f.floors.length)], ['Floor area', Math.round(s2.f.area * 10.7639).toLocaleString('en-US') + ' sq ft']]); card(now.sets.length > 1 ? 'Floor heights: ' + (s2.o.name || 'building') : 'Floor heights', s2.groups.map(function (x) { return [x.from === x.to ? 'Floor ' + x.from : 'Floors ' + x.from + ' to ' + x.to, feet(x.f.height) + (x.from === x.to ? '' : ' each')]; })); });
+        card('Lot, measured on the map', [['Size', P.acres(now.m2)], ['Position', p.origin[0].toFixed(5) + ', ' + p.origin[1].toFixed(5)]].concat(h ? [['Ground, typical', sea(h.middle)], ['Lowest point', sea(h.low)], ['Highest point', sea(h.high)], ['Difference', Math.round((h.high - h.low) * FT) + ' ft across the lot']] : [['Ground', 'Not loaded yet. Go closer to the lot, then open this again']]));
+        if (d) { AREA.parts.forEach(function (q) { if (d.parts[q[0]].length) { card(q[1], d.parts[q[0]].map(function (i) { return [i.name, i.value, i.url]; })); } }); info.appendChild(el('p', 'Info_End', 'Looked up online by AI on ' + new Date(d.at).toLocaleDateString() + '. Check with the municipality, a surveyor and a soil engineer before you build. The map\u2019s ground height can be a few feet off.')); }
+        info.scrollTop = top;
+    };
+    var look = async function () { // asks Claude about the area
+        var me = now; if (!me) { return; } if (!AI.hasKey()) { wrong = 'key'; show(); return; } wrong = ''; if (job) { later = true; show(); return; } var ctl = new AbortController(); later = false; job = { key: me.p.key, name: me.p.name, ctl: ctl, info: true, step: 'Searching online for water, soil, terrain and municipal information\u2026 This can take a minute or two.' }; show();
+        try { await AREA.get(me.p, me.address, ctl.signal); } catch (e) { if (now && now.p.key === me.p.key) { wrong = ctl.signal.aborted ? 'Stopped.' : e.message; } } job = null; if (now) { show(); }
+    };
     var show = function () { // the words over the sheet, and the buttons
         var busy = job && now && job.key === now.p.key; title.textContent = now ? 'Blueprint: ' + now.p.name : 'Blueprint'; note.innerHTML = ''; note.hidden = true;
-        var drawn = now && now.plans.length && now.plans.every(Boolean); redo.hidden = busy || !drawn; exporter.disabled = !now || !now.plans.some(Boolean) || busy; if (!now) { return; }
+        var drawn = now && now.plans.length && now.plans.every(Boolean); var about = !!(sheet && sheet.kind === 'info'); redo.hidden = !!job || !drawn || about; exporter.disabled = !now || !now.plans.some(Boolean) || !!(busy && !job.info); info.hidden = !about; if (!now) { return; } if (about) { inform(); return; }
+        if (busy && job.info) { busy = false; }
         if (busy) { var s = el('p', 'Price_Busy', job.step), stop = act('Stop', 'Small_Button', function () { if (job) { job.ctl.abort(); } }); s.setAttribute('role', 'status'); note.appendChild(s); note.appendChild(stop); note.hidden = false; }
         else if (error === 'key') { note.appendChild(AI.keyForm('Blueprints come from the AI and need your Pro key. It comes with Open Earth Pro: you find it on our website, on the Open Earth page. The place and what you built there are sent to Claude (made by Anthropic).', function () { start(); })); note.hidden = false; }
-        else if (!drawn) { note.appendChild(el('p', error ? 'Price_Error' : '', error || (job ? 'The AI is still drawing ' + job.name + '.' : 'The floor plans are not drawn yet.'))); if (!job && now.sets.length) { note.appendChild(act('Draw the floor plans', 'Small_Button Main_Button', function () { start(); })); } note.hidden = false; }
+        else if (!drawn) { note.appendChild(el('p', error ? 'Price_Error' : '', error || (job ? 'The AI is busy with ' + job.name + ' first.' : 'The floor plans are not drawn yet.'))); if (!job && now.sets.length) { note.appendChild(act('Draw the floor plans', 'Small_Button Main_Button', function () { start(); })); } note.hidden = false; }
     };
     var start = async function (again) { // one building after the other; the sheet grows while Claude draws
         var me = now; if (job || !me) { show(); return; } if (!AI.hasKey()) { error = 'key'; show(); return; } error = ''; said.textContent = ''; var ctl = new AbortController(), mine = job = { key: me.p.key, name: me.p.name, ctl: ctl, step: '' }, plans = again ? me.sets.map(function () { return null; }) : me.plans.slice(), failed = '';
@@ -306,35 +357,41 @@
             for (var i = 0; i < me.sets.length; i++) { if (plans[i]) { continue; } mine.step = 'The AI is drawing the floor plans' + (me.sets.length > 1 ? ' of ' + (me.sets[i].o.name || 'building') + ' (' + (i + 1) + ' of ' + me.sets.length + ')' : '') + '\u2026 This can take a minute or two.'; show();
                 plans[i] = await design(me.p, me.sets[i], i === 0, ctl.signal); if (!again && now && now.p.key === me.p.key && now.p.sig === me.p.sig) { now.plans = plans.slice(); fresh(); } }
         } catch (e) { failed = ctl.signal.aborted ? 'Stopped.' : e.message; }
-        job = null; if (plans.some(Boolean) && (!again || plans.every(Boolean))) { saved[me.p.key] = { sig: me.p.sig, plans: plans, at: Date.now() }; PR.store(NAME, saved, 10); if (now && now.p.key === me.p.key && now.p.sig === me.p.sig) { now.plans = plans; } }
+        job = null; if (later && now && now.p.key === me.p.key) { setTimeout(look, 0); } if (plans.some(Boolean) && (!again || plans.every(Boolean))) { saved[me.p.key] = { sig: me.p.sig, plans: plans, at: Date.now() }; PR.store(NAME, saved, 10); if (now && now.p.key === me.p.key && now.p.sig === me.p.sig) { now.plans = plans; } }
         if (now && now.p.key === me.p.key) { error = failed; if (again && failed) { said.textContent = 'Not drawn again: ' + failed; } fresh(); } else if (!failed) { var o = window.Sozin_Open_Earth; if (o) { o.tools.say(me.p.name + ': the blueprint is ready', 5000); } }
     };
     var fresh = function () { // draws the sheet again
         if (!now || box.hidden) { return; } var odd = []; now.sets.forEach(function (s, i) { if (now.plans[i]) { s.groups.forEach(function (x, j) { if (readFloor(now.plans[i].floors[j], x.f).wrong) { odd.push(titleOf(s, x)); } }); } });
-        var less = now.more || now.sets.some(function (s) { return s.all > s.groups.length; }); now.odd = [odd.length ? 'The rooms do not fit the building everywhere (' + odd.join('; ') + '). Press Draw again for a new plan.' : '', less ? 'This project is large: the sheet shows its biggest buildings and lowest floors.' : ''].filter(Boolean).join(' '); layout(); if (view.fitted !== false) { whole(); } else { soon(); } show(); if (now.odd && !job && !/^Not drawn/.test(said.textContent)) { said.textContent = now.odd; }
+        var less = now.more || now.sets.some(function (s) { return s.all > s.groups.length; }); now.odd = [odd.length ? 'The rooms do not fit the building everywhere (' + odd.join('; ') + '). Press Draw again for a new plan.' : '', less ? 'This project is large: the sheet shows its biggest buildings and lowest floors.' : ''].filter(Boolean).join(' '); layout(); if (view.fitted !== false) { whole(); } else { soon(); } show(); if (now.odd && !job && !/^Not drawn/.test(said.textContent)) { said.textContent = now.odd; } list();
     };
     var open = function (p) {
         var s = setsOf(p), old = saved[p.key]; now = { p: p, sets: s.sets, more: s.more, plans: old && old.sig === p.sig && old.plans.length === s.sets.length ? old.plans : s.sets.map(function () { return null; }), date: new Date().toLocaleDateString(), address: p.land.bought ? p.land.bought.address : (P.known(p.land) || {}).address || '', m2: P.facts(p.land).m2 };
-        error = s.sets.length ? '' : 'This is too small for a floor plan: nothing here is big enough to have rooms.'; said.textContent = ''; box.hidden = false; view.fitted = true; view.w = area.clientWidth || 900; view.h = area.clientHeight || 600; fresh(); if (s.sets.length && !now.plans.every(Boolean)) { start(); }
+        error = s.sets.length ? '' : 'This is too small for a floor plan: nothing here is big enough to have rooms.'; said.textContent = ''; box.hidden = false; wrong = ''; later = false; tab = 0; tabs.scrollTop = 0; view.fitted = true; view.w = area.clientWidth || 900; view.h = area.clientHeight || 600; fresh(); if (s.sets.length && !now.plans.every(Boolean)) { start(); }
     };
     var close = function () { var was = !box.hidden; box.hidden = true; now = null; sheet = null; fingers.clear(); return was; }; // Claude goes on drawing, and the plan is kept
 
     // ================= to Xuan CAD =================
-    var LAYERS = { 'LOT LINE': ['#ff6b6b', 0.7, 'Phantom'], 'SITE PAVING': ['#9ca3af', 0.25], 'SITE PLANTING': ['#4ade80', 0.18], 'SITE MARKINGS': ['#e5e7eb', 0.13], 'SITE WALLS': ['#d6d3d1', 0.35], 'SITE TREES': ['#22c55e', 0.18], 'SITE FURNITURE': ['#94a3b8', 0.18], 'SITE NAMES': ['#fde68a', 0.25], BUILDING: ['#ffffff', 0.5], 'BUILDING HATCH': ['#64748b', 0.13], WALLS: ['#ffffff', 0.5], WINDOWS: ['#60a5fa', 0.25], DOORS: ['#22d3ee', 0.25], FIXTURES: ['#a3b1c6', 0.18], 'ROOM NAMES': ['#fde68a', 0.25], DIMENSIONS: ['#34d399', 0.18], TITLES: ['#ffffff', 0.35] };
-    var toCAD = function () { // every drawing at real size, next to each other
-        var list = [], at = 0, mm = function (v) { return Math.round(v * 1e4) / 10; };
-        sheet.cells.forEach(function (c) {
-            var b = c.D.box0, pad = EDGE / c.k * 1.3, dx = at - b[0] + pad, dy = -b[1], pt = function (p) { return { x: mm(p[0] + dx), y: mm(p[1] + dy) }; }, add = function (o, l) { o.layer = l; o.color = o.lw = o.lt = 'bylayer'; list.push(o); }, write = function (l, p, h, t, turn, left) { var w = left ? 0 : wide(t, h) / 2, c2 = Math.cos(turn), s2 = Math.sin(turn); add({ type: 'text', p: pt([p[0] - w * c2 + h / 2 * s2, p[1] - w * s2 - h / 2 * c2]), h: mm(h), rot: turn, text: t }, l); };
+    var LAYERS = { 'VIEW LINES': ['#ffffff', 0.35], 'VIEW WINDOWS': ['#60a5fa', 0.18], 'GROUND LINE': ['#d6a35c', 0.7], LEVELS: ['#34d399', 0.18, 'Dashed'], 'LEVEL NAMES': ['#fde68a', 0.25], 'LOT LINE': ['#ff6b6b', 0.7, 'Phantom'], 'SITE PAVING': ['#9ca3af', 0.25], 'SITE PLANTING': ['#4ade80', 0.18], 'SITE MARKINGS': ['#e5e7eb', 0.13], 'SITE WALLS': ['#d6d3d1', 0.35], 'SITE TREES': ['#22c55e', 0.18], 'SITE FURNITURE': ['#94a3b8', 0.18], 'SITE NAMES': ['#fde68a', 0.25], BUILDING: ['#ffffff', 0.5], 'BUILDING HATCH': ['#64748b', 0.13], WALLS: ['#ffffff', 0.5], WINDOWS: ['#60a5fa', 0.25], DOORS: ['#22d3ee', 0.25], FIXTURES: ['#a3b1c6', 0.18], 'ROOM NAMES': ['#fde68a', 0.25], DIMENSIONS: ['#34d399', 0.18], TITLES: ['#ffffff', 0.35] };
+    // every drawing at real size and as a group of its own: the lot on the left, then the floors in equal places with the same space between them
+    var toCAD = function () {
+        var list = [], groups = [], mm = function (v) { return Math.round(v * 1e4) / 10; }, lot = now.pages[0], drawn = now.pages.filter(function (q) { return q.cell; }), a = lot.cell.D.box0, aw = a[2] - a[0], blocks = ['floor', 'view'].map(function (kind) { // floors, and the views in rows of four under them
+            var l = drawn.filter(function (q) { return q.kind === kind; }), n = l.length, cols = kind === 'view' ? 4 : n > 6 ? Math.ceil(Math.sqrt(n * 1.5)) : Math.max(1, n), o = { l: l, cols: cols, rows: Math.ceil(n / cols), cw: 0, ch: 0 }; l.forEach(function (q) { var c = q.cell, b = c.D.box0; o.cw = Math.max(o.cw, 2 * Math.max(c.mx - b[0], b[2] - c.mx)); o.ch = Math.max(o.ch, 2 * Math.max(c.my - b[1], b[3] - c.my)); }); return o;
+        }), space = Math.max(8, 0.4 * Math.max(blocks[0].cw, blocks[0].ch, blocks[1].cw)), tall = blocks.reduce(function (t, o) { return t + o.rows * (o.ch + space); }, -space);
+        blocks[0].top = tall / 2; blocks[1].top = tall / 2 - blocks[0].rows * (blocks[0].ch + space); // together around the middle of the lot
+        drawn.forEach(function (q, i) {
+            // where the middle of this drawing goes: the lot stands around zero, the floors beside it in rows
+            var c = q.cell, b = c.D.box0, o = blocks[q.kind === 'view' ? 1 : 0], at = o.l.indexOf(q), cw = o.cw, ch = o.ch, tx = i ? aw / 2 + space + cw / 2 + at % o.cols * (cw + space) : 0, ty = i ? o.top - ch / 2 - Math.floor(at / o.cols) * (ch + space) : 0, dx = tx - c.mx, dy = ty - c.my, id = 'g' + (i + 1), low = i ? c.my - ch / 2 : b[1], left = i ? c.mx - cw / 2 : b[0]; groups.push({ id: id, name: q.name + (now.sets.length > 1 && q.set ? ', ' + (q.set.o.name || 'building') : '') });
+            var pt = function (p) { return { x: mm(p[0] + dx), y: mm(p[1] + dy) }; }, add = function (o, l) { o.layer = l; o.color = o.lw = o.lt = 'bylayer'; o.group = id; list.push(o); }, write = function (l, p, h, t, turn, left) { var w = left ? 0 : wide(t, h) / 2, c2 = Math.cos(turn), s2 = Math.sin(turn); add({ type: 'text', p: pt([p[0] - w * c2 + h / 2 * s2, p[1] - w * s2 - h / 2 * c2]), h: mm(h), rot: turn, text: t }, l); };
             c.D.list.forEach(function (e) {
                 if (e.k === 'line') { add({ type: 'line', a: pt(e.p[0]), b: pt(e.p[1]) }, e.l); } else if (e.k === 'circle') { add({ type: 'circle', c: pt(e.c), r: mm(e.r) }, e.l); } else if (e.k === 'arc') { add({ type: 'arc', c: pt(e.c), r: mm(e.r), a1: e.a0, a2: e.a1 }, e.l); }
                 else if (e.k === 'poly') { add({ type: 'pline', pts: e.p.map(pt), closed: true }, e.l); if (e.fill) { add({ type: 'hatch', loops: [e.p.map(pt)], pattern: 'SOLID', scale: 1, angle: 0 }, e.l); } }
                 else if (e.k === 'text') { write(e.l, e.p, e.h, e.t, e.turn); }
                 else { var s = dimShape(e); add({ type: 'dim', kind: 'aligned', p1: pt(e.a), p2: pt(e.b), o: pt([(s.p[0] + s.q[0]) / 2, (s.p[1] + s.q[1]) / 2]), h: mm(e.h) }, e.l); }
             });
-            write('TITLES', [b[0], b[1] - pad * 1.15], 9 / c.k, c.title.toUpperCase(), 0, true); at += b[2] - b[0] + 2 * pad;
+            var size2 = i ? (blocks[0].cw || cw) * 0.045 : aw * 0.03; write('TITLES', [left, low - 48 / c.k - size2], size2, (i + 1) + '  ' + c.title.toUpperCase(), 0, true);
         });
         list.forEach(function (e, i) { e.id = i + 1; }); var used = {}; list.forEach(function (e) { used[e.layer] = 1; });
-        return { app: 'Open Earth', format: 'ecad', version: 1, imported: true, name: now.p.name, layers: [{ name: '0', color: '#ffffff', lw: 'default', lt: 'Continuous', on: true, locked: false }].concat(Object.keys(LAYERS).filter(function (n) { return used[n]; }).map(function (n) { var l = LAYERS[n]; return { name: n, color: l[0], lw: l[1], lt: l[2] || 'Continuous', on: true, locked: false }; })), entities: list };
+        return { app: 'Open Earth', format: 'ecad', version: 1, imported: true, name: now.p.name, groups: groups, nextGroup: groups.length + 1, layers: [{ name: '0', color: '#ffffff', lw: 'default', lt: 'Continuous', on: true, locked: false }].concat(Object.keys(LAYERS).filter(function (n) { return used[n]; }).map(function (n) { var l = LAYERS[n]; return { name: n, color: l[0], lw: l[1], lt: l[2] || 'Continuous', on: true, locked: false }; })), entities: list };
     };
     var send = async function () {
         if (!now || !sheet) { return; } var name = (now.p.name + ' blueprint').replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) + '.ecad', data = JSON.stringify(toCAD()), cap = window.Capacitor, plugin = cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.XuanCAD; exporter.disabled = true; said.textContent = 'Exporting\u2026';
@@ -346,6 +403,6 @@
     };
 
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey() && error === 'key') { error = ''; start(); } else { show(); } });
-    window.addEventListener('keydown', function (e) { if (box.hidden || /INPUT|TEXTAREA/.test(e.target && e.target.tagName) || document.querySelector('.Usage').hidden === false) { return; } if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } else if (/^Arrow|^Page|^[+=\-nuro ]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'BUTTON') { e.stopImmediatePropagation(); } }, true); // the map behind it stays where it is
+    window.addEventListener('keydown', function (e) { if (box.hidden || /INPUT|TEXTAREA/.test(e.target && e.target.tagName) || document.querySelector('.Usage').hidden === false) { return; } if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } else if (/^(ArrowUp|ArrowDown|PageUp|PageDown)$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); turn(tab + (/Down/.test(e.key) ? 1 : -1)); } else if (/^Arrow|^Page|^[+=\-nuro ]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'BUTTON') { e.stopImmediatePropagation(); } }, true); // the map behind it stays where it is
     window.Open_Earth_Blueprint = { open: open, close: close, isOpen: function () { return !box.hidden; }, cad: toCAD, question: function (p) { var s = setsOf(p); return s.sets.map(function (x, i) { return question(p, x, i === 0); }); } };
 })();
