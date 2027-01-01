@@ -154,7 +154,7 @@
         box.appendChild(el('h4', '', 'Hourly usage')); box.appendChild(row('hour', 'Current session')); box.appendChild(el('div', 'Usage_Line'));
         box.appendChild(el('h4', '', 'Weekly usage')); box.appendChild(row('week', 'All AI')); box.appendChild(el('div', 'Usage_Line'));
         if (me) {
-            box.appendChild(el('p', 'Usage_Note', 'The AI chat and price estimates count. The buttons that clear land do not.'));
+            box.appendChild(el('p', 'Usage_Note', 'The AI chat, price estimates and the price of clearing land count.'));
             out = el('button', 'Small_Button', 'Remove Pro key (ends in ' + me.key.slice(-5) + ')'); out.addEventListener('click', dropKey);
             foot.appendChild(el('span', 'Usage_Updated')); foot.appendChild(iconButton('Refresh', '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3.5v4.3h-4.3"/>', refresh));
             box.appendChild(foot); box.appendChild(out);

@@ -268,6 +268,7 @@
             { name: 'Clear building in selected area', run: function () { window.Open_Earth_Clear.building(); } },
             { name: 'Get estimated price for property', run: function () { window.Open_Earth_Price.get(); } },
             { name: 'Buy area', run: function () { window.Open_Earth_Buy.open(); } },
+            { name: 'Project report', run: function () { window.Open_Earth_Costs.report(); } },
             { name: 'Open estimated price', run: function () { showSide('Price'); } },
             { name: 'Ask AI, or build with AI', run: function () { window.Open_Earth_Chat.focus(); } },
             { name: 'AI usage', run: function () { window.Open_Earth_AI.open(); } },

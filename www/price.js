@@ -127,6 +127,6 @@
     document.addEventListener('Open_Earth_Bought', function () { draw(); });
     button.addEventListener('click', function () { this.blur(); get(); });
     window.Open_Earth_History.add('price', { copy: function () { return list; }, put: function (was) { list = was; save(); draw(); } });
-    window.Open_Earth_Price = { get: function () { get(); }, ask: ask, facts: facts, estimate: estimate, known: known, money: money, round: round, acres: acres };
+    window.Open_Earth_Price = { get: function () { get(); }, ask: ask, facts: facts, read: read, draw: function () { draw(); }, estimate: estimate, known: known, money: money, round: round, acres: acres };
     button.classList.toggle('Dim', !F.areas().length); draw();
 })();

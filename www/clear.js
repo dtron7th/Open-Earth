@@ -2,7 +2,8 @@
    Clearing hides what stands on the ground and shows bare soil there: the area with everything on it, or only its mapped buildings.
    In Google 3D the piece is cut out of Google's city and a sheet of ground is laid into the hole, at the height of the ground around it.
    In Scan city the buildings and trees are left out, and the soil is painted over the photo.
-   Nothing is lost: what was cleared is kept on this tablet as a list, and pressing the same button again puts it back. No AI usage. */
+   Nothing is lost: what was cleared is kept on this tablet as a list, and pressing the same button again puts it back. The clearing itself
+   uses no AI; the price of the work does (costs.js). */
 (function () {
     'use strict';
     var NAME = 'Open_Earth_Cleared', MOST = 60, EARTH = 40075016.686, F = window.Open_Earth_Fields, O = null, C = null;
@@ -185,7 +186,7 @@
     var old = [];
     var refresh = function (items, edit) { // after a change: items were added or taken away
         window.Open_Earth_History.note('clear', edit); save(); paintSoil(); cut(); measureGround();
-        items.forEach(function (c) { O.redraw(c.box); }); state();
+        items.forEach(function (c) { O.redraw(c.box); }); state(); document.dispatchEvent(new CustomEvent('Open_Earth_Cleared'));
     };
 
     // ================= the buttons =================
@@ -222,7 +223,7 @@
         }); });
         if (!add.length || full(add.length - gone.length)) { return; }
         take(gone); list = list.concat(add); refresh(add, words.area[0]);
-        O.say('Area cleared. Press the button again to put it back', 4000);
+        O.say('Area cleared. Press the button again to put it back', 4000); window.Open_Earth_Costs.start(add); // what the work costs (costs.js)
     };
     var inAreas = function (areas) { // the mapped buildings that stand in these areas, or in the selected ones
         var shapes = [], b = [1, 1, 0, 0]; (areas || F.areas()).forEach(function (a) { shapes = shapes.concat(a.shapes); });
@@ -240,7 +241,7 @@
             if (full(found.length)) { return; }
             var add = found.map(function (f) { return item('building', numbers(wider(tidy(metres(f.ring, f.x, f.y)), 2.5), f.x, f.y), f.x, f.y); }); // a little wider: Google's walls and roof edges stick out
             list = list.concat(add); refresh(add, words.building[0]);
-            O.say((add.length > 1 ? add.length + ' buildings' : 'Building') + ' cleared. Press the button again to put ' + (add.length > 1 ? 'them' : 'it') + ' back', 4000);
+            O.say((add.length > 1 ? add.length + ' buildings' : 'Building') + ' cleared. Press the button again to put ' + (add.length > 1 ? 'them' : 'it') + ' back', 4000); window.Open_Earth_Costs.start(add);
         }).catch(function (error) { console.warn('Open Earth: clear building', error); O.say('The building map could not be loaded. Check the internet connection', 5000); })
             .then(function () { busy = false; buttons.building.classList.remove('Busy'); });
     };

@@ -34,7 +34,7 @@
     var ring = function () { try { sound.currentTime = 0; sound.play().catch(function () { /* no sound on this device */ }); } catch (e) { /* no sound on this device */ } };
 
     // ================= the green price that rises from the middle of the area =================
-    var rise = function (b) {
+    var rise = function (b, stay) { // stay: when the place is not on screen, leave the camera alone
         if (!O) { return; }
         var box = document.querySelector('.Open_Earth_Pins'), e = null, lon = (b.x - 0.5) * 2 * Math.PI, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * b.y))), start = performance.now();
         var where = function () {
@@ -49,6 +49,7 @@
             setTimeout(function () { O.scene.postRender.removeEventListener(move); e.remove(); }, 2600);
         };
         if (where()) { show(); return; }
+        if (stay) { return; }
         window.Open_Earth_App.flyToPoint(b.lon, b.lat, Math.max(250, Math.sqrt(b.m2) * 3)); // bought by its ID from somewhere else: go there first
         var seen = null, wait = setInterval(function () { // until the camera stands still
             var at = where(), still = at && seen && Math.hypot(at[0] - seen[0], at[1] - seen[1]) < 1; seen = at;
@@ -61,7 +62,7 @@
     var stop = function () { if (ctl) { ctl.abort(); ctl = null; } };
     var close = function () { var was = !back.hidden; stop(); back.hidden = true; back.innerHTML = ''; return was; };
     var page = function (name, parts, buttons) {
-        var box = el('div', 'Update_Box Buy_Box'), row = el('div', 'Update_Row'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Buy area');
+        var box = el('div', 'Update_Box Buy_Box'), row = el('div', 'Update_Row'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', name);
         box.appendChild(el('div', 'Update_Title', name)); parts.forEach(function (p) { if (p) { box.appendChild(p); } }); buttons.forEach(function (b) { row.appendChild(b); }); box.appendChild(row);
         back.innerHTML = ''; back.appendChild(box); back.hidden = false; return box;
     };
@@ -112,15 +113,18 @@
     };
 
     // ================= the buy history, at the top of the Estimated price tab =================
+    var nameOf = function (b) { var now = F.list().filter(function (f) { return f.pin && String(f.pin.id) === String(b.id); })[0]; return now && now.pin.name || b.name; }; // the pin may have a new name since
     var panel = function () {
         if (!list.length) { return null; }
         var box = el('div', 'Price_Card Buy_History'); box.appendChild(el('h3', '', 'Buy history'));
         list.forEach(function (b) {
-            var r = el('div', 'Buy_Row'), t = el('div'), now = F.list().filter(function (f) { return f.pin && String(f.pin.id) === String(b.id); })[0];
-            t.appendChild(el('b', '', now && now.pin.name || b.name)); t.appendChild(el('small', '', [b.address, new Date(b.at).toLocaleDateString()].filter(Boolean).join(' \u00b7 ')));
+            var item = el('div', 'Buy_Item'), r = el('div', 'Buy_Row'), t = el('div');
+            t.appendChild(el('b', '', nameOf(b))); t.appendChild(el('small', '', [b.address, new Date(b.at).toLocaleDateString()].filter(Boolean).join(' \u00b7 ')));
             r.appendChild(t); r.appendChild(el('span', 'Buy_Cost', price().money(b.price, b.currency)));
-            r.appendChild(act('Go there', 'Small_Button', function () { window.Open_Earth_App.flyToPoint(b.lon, b.lat, Math.max(250, Math.sqrt(b.m2) * 3)); })); box.appendChild(r);
+            item.appendChild(r); window.Open_Earth_Costs.rowsFor(b).forEach(function (w) { item.appendChild(w); }); // clearing it (costs.js)
+            item.appendChild(act('Go there', 'Small_Button', function () { window.Open_Earth_App.flyToPoint(b.lon, b.lat, Math.max(250, Math.sqrt(b.m2) * 3)); })); box.appendChild(item);
         });
+        box.appendChild(act('Project report', 'Small_Button Main_Button Report_Button', function () { window.Open_Earth_Costs.report(); }));
         return box;
     };
 
@@ -128,5 +132,6 @@
     window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !back.hidden) { e.preventDefault(); e.stopImmediatePropagation(); close(); } }, true);
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; });
     window.Open_Earth_History.add('buy', { copy: function () { return list; }, put: function (was) { list = was; changed(); } });
-    window.Open_Earth_Buy = { open: function () { ask(); }, close: close, owns: owns, has: function (id) { return list.some(function (b) { return String(b.id) === String(id); }); }, panel: panel };
+    window.Open_Earth_Buy = { open: function () { ask(); }, close: close, owns: owns, has: function (id) { return list.some(function (b) { return String(b.id) === String(id); }); }, panel: panel,
+        list: function () { return list; }, nameOf: nameOf, ring: ring, rise: rise, page: page, act: act }; // for costs.js
 })();

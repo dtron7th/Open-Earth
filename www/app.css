@@ -340,16 +340,34 @@ svg.Fill { stroke: none; }
 .Buy_Sum { margin: 16px 0 8px; color: #4ade80; font-size: 40px; font-weight: 700; line-height: 1.1; text-align: center; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .Buy_Text { margin: 0 0 12px; text-align: center; line-height: 1.5; }
 .Buy_Note { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.5; }
-.Buy_Row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-.Buy_Row:first-of-type { margin-top: 8px; }
-.Buy_Row div { flex: 1; min-width: 0; }
+.Buy_Item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.Buy_Row, .Cost_Row { display: flex; align-items: flex-start; gap: 10px; }
+.Cost_Row { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--line); }
+.Buy_Row div, .Cost_Row div { flex: 1; min-width: 0; }
+.Cost_Row small { display: block; line-height: 1.4; }
+.Cost_Row .Small_Button { flex: none; }
+.Buy_Item > .Small_Button { margin-top: 10px; }
+.Report_Button { width: 100%; margin-top: 14px; }
 .Buy_Row b { display: block; color: var(--bright); font-weight: 600; overflow-wrap: anywhere; }
 .Buy_Row small { display: block; line-height: 1.4; }
-.Buy_Row .Small_Button { flex: none; padding: 0 10px; }
 .Buy_Cost { color: #4ade80; font-weight: 600; font-variant-numeric: tabular-nums; }
 .Buy_Rise { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
 .Buy_Rise span { position: absolute; left: 0; top: 0; color: #4ade80; font-size: 22px; font-weight: 700; white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 6px #000c; font-variant-numeric: tabular-nums; animation: Buy_Rise 2.5s ease-out both; }
 @keyframes Buy_Rise { 0% { opacity: 0; transform: translate(-50%, -50px); } 12% { opacity: 1; } 65% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -170px); } }
+
+/* ---------- project report (costs.js) ---------- */
+.Buy_Box.Report_Box { width: min(520px, calc(100vw / var(--z) - 40px)); user-select: text; -webkit-user-select: text; }
+.Report_Name { display: block; margin-top: 16px; text-align: center; color: var(--dim); }
+.Report_Box .Buy_Sum { margin: 4px 0 14px; }
+.Report_Open { margin: 0 0 12px; text-align: center; color: #f5a524; line-height: 1.5; }
+.Report_Area { margin-bottom: 10px; padding: 12px; border-radius: 8px; background: var(--raised); }
+.Report_Area h4 { margin: 0; color: var(--bright); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.Report_Area small { display: block; color: var(--dim); font-size: 12px; line-height: 1.4; }
+.Report_Line { display: flex; justify-content: space-between; gap: 14px; margin-top: 8px; }
+.Report_Line b { flex: none; color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.Report_Line.Sum { padding-top: 8px; border-top: 1px solid #454545; color: var(--bright); font-weight: 600; }
+.Report_End .Report_Line:first-child { margin-top: 0; }
+.Report_End .Sum b { color: #4ade80; }
 
 /* ---------- Pro key and AI usage window (ai.js), laid out like Xuan CAD's ---------- */
 .Key_Form p { margin: 0 0 10px; color: var(--text); font-size: 12px; line-height: 1.5; }
