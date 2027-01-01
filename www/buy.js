@@ -29,25 +29,9 @@
     };
     var owns = function (fields) { return fields.length > 0 && fields.every(bought); };
 
-    // ================= the money sound: a cash register, made here so no sound file is needed =================
-    var sound = null;
-    var ring = function () {
-        try {
-            sound = sound || new (window.AudioContext || window.webkitAudioContext)(); sound.resume();
-            var t = sound.currentTime + 0.02, out = sound.createGain(); out.gain.value = 0.35; out.connect(sound.destination);
-            var tone = function (at, hz, loud, long) {
-                var o = sound.createOscillator(), g = sound.createGain(); o.frequency.value = hz; o.connect(g); g.connect(out);
-                g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(loud, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + long); o.start(at); o.stop(at + long + 0.02);
-            };
-            var click = function (at, long, hz, loud) { // the keys and the drawer
-                var n = Math.ceil(sound.sampleRate * long), b = sound.createBuffer(1, n, sound.sampleRate), d = b.getChannelData(0), s = sound.createBufferSource(), q = sound.createBiquadFilter(), g = sound.createGain();
-                for (var i = 0; i < n; i++) { d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); }
-                q.type = 'bandpass'; q.frequency.value = hz; g.gain.value = loud; s.buffer = b; s.connect(q); q.connect(g); g.connect(out); s.start(at);
-            };
-            click(t, 0.05, 2400, 0.9); click(t + 0.07, 0.09, 1300, 1);
-            [[0.13, 1], [0.24, 0.8]].forEach(function (hit) { [[2093, 0.5, 0.9], [2637, 0.4, 0.8], [4186, 0.22, 0.5], [5588, 0.12, 0.35]].forEach(function (p) { tone(t + hit[0], p[0], p[1] * hit[1], p[2]); }); });
-        } catch (e) { /* no sound on this device */ }
-    };
+    // ================= the money sound: a cash register (sounds/README.md says where it is from) =================
+    var sound = new Audio('sounds/cash-register.mp3'); sound.preload = 'auto';
+    var ring = function () { try { sound.currentTime = 0; sound.play().catch(function () { /* no sound on this device */ }); } catch (e) { /* no sound on this device */ } };
 
     // ================= the green price that rises from the middle of the area =================
     var rise = function (b) {
