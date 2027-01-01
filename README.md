@@ -7,6 +7,8 @@ Download: https://sozin-x.com/open-earth.html
 - `www/` is the app itself (the same Earth engine that ran on sozin-x.com, with a tablet layout like Devin Desktop).
 - `www/fields-ai.js` and `www/models/`: the AI model that traces a field when you tap it. It runs on the tablet itself.
 - `www/clear.js`: clears the selected area or its buildings, and puts them back. `www/price.js`: the Estimated price tab. `www/ai.js`: the Pro key and the AI usage window; it uses the Xuan CAD server (`www/ai-config.js`), so both apps share one key and one usage limit.
+- The AI chat: `www/chat.js` is the chat with Claude, `www/ai-tools.js` runs the tools Claude calls (read the map, fly, build, clear land, price), and `www/build.js` makes and keeps the 3D models of what it designs. Claude's instructions and its list of tools are on the server, in the Edge-CAD repo: `server/functions/earth.js`. After a change there, run `Update Xuan AI Server.bat` in the Edge-CAD folder. A new tool needs both `earth.js` and `ai-tools.js`.
+- Claude never gets the satellite photo or Google's 3D city, only map data, outlines and what was built.
 - `android/` is the Android shell (Capacitor). App id: `com.sozinx.openearth`.
 - Every push is built by GitHub Actions (`.github/workflows/open-earth-apk.yml`; the copy in `github-workflow/` is there because the file has to be moved into `.github/workflows/` once, which `Set GitHub Secrets.bat` does):
   - **OpenEarth-apk**: an APK to install straight away for testing.

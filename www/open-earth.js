@@ -2455,32 +2455,32 @@
         // cities and smaller places are shown in 3D, countries from above
         groundAt(lon, lat).then(function (g) { flyTo(lon, lat, range, 0, -PI / 2, 4.5, g); });
     };
-    var flyToSearch = function (text) {
+    var flyToSearch = function (text) { // gives back whether the place was found
         var n = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
         if (n && Math.abs(+n[1]) <= 90 && Math.abs(+n[2]) <= 180) {
-            groundAt(+n[2] * RAD, +n[1] * RAD).then(function (g) { flyTo(+n[2] * RAD, +n[1] * RAD, 1200, 0, -PI / 2, 4.5, g); });
-            return;
+            return groundAt(+n[2] * RAD, +n[1] * RAD).then(function (g) { flyTo(+n[2] * RAD, +n[1] * RAD, 1200, 0, -PI / 2, 4.5, g); return true; });
         }
         showMessage('Searching...');
-        var none = function () { showMessage('No place found for "' + text + '"', 4000); };
-        var failed = function () { showMessage('Search is not available right now', 4000); };
+        var none = function () { showMessage('No place found for "' + text + '"', 4000); return false; };
+        var failed = function () { showMessage('Search is not available right now', 4000); return false; };
         if (photoreal) { // Google's 3D may only be used together with Google's own search
             var finder = GOOGLE_MAPS_KEY ? new C.GoogleGeocoderService({ key: GOOGLE_MAPS_KEY }) : new C.IonGeocoderService({ scene: scene, accessToken: CESIUM_ION_TOKEN, geocodeProviderType: C.IonGeocodeProviderType.GOOGLE });
-            finder.geocode(text).then(function (list) {
-                if (!list || !list.length) { none(); return; }
+            return finder.geocode(text).then(function (list) {
+                if (!list || !list.length) { return none(); }
                 hideMessage();
                 var to = list[0].destination;
                 if (to instanceof C.Rectangle) { flyToArea(to.west, to.south, to.east, to.north); }
                 else { var c = C.Cartographic.fromCartesian(to); flyToArea(c.longitude, c.latitude, c.longitude, c.latitude); }
+                return true;
             }).catch(failed);
-            return;
         }
-        fetch('https://photon.komoot.io/api/?limit=5&lang=en&q=' + encodeURIComponent(text)).then(function (r) { return r.json(); }).then(function (result) {
+        return fetch('https://photon.komoot.io/api/?limit=5&lang=en&q=' + encodeURIComponent(text)).then(function (r) { return r.json(); }).then(function (result) {
             var hit = result.features && result.features[0];
-            if (!hit) { none(); return; }
+            if (!hit) { return none(); }
             hideMessage();
             var e = hit.properties.extent, c = hit.geometry.coordinates; // extent: west, north, east, south
             if (e) { flyToArea(e[0] * RAD, e[3] * RAD, e[2] * RAD, e[1] * RAD); } else { flyToArea(c[0] * RAD, c[1] * RAD, c[0] * RAD, c[1] * RAD); }
+            return true;
         }).catch(failed);
     };
     searchInput.addEventListener('keydown', function (e) {
@@ -2497,9 +2497,18 @@
     //  APP API: what the tablet app's panels, command bar and status bar use
     // =====================================================================
     var when = function (fn) { return function () { var a = arguments; ensureEarth(function () { fn.apply(null, a); }); }; };
+    var leaving = false; // lookAt is still finding out how high the ground is
     window.Open_Earth_App = {
         isReady: function () { return ready; },
         search: when(function (text) { flyToSearch(text); }),
+        // for the AI (ai-tools.js): search, and say whether the place was found; look at a place from a side; is the camera under way
+        find: function (text) { return new Promise(function (done) { ensureEarth(function () { flyToSearch(text).then(done); }); }); },
+        lookAt: when(function (lon, lat, range, heading, tilt) {
+            leaving = true;
+            var to = function (g) { leaving = false; flyTo(lon * RAD, lat * RAD, range, heading * RAD, -clamp(tilt, 8, 90) * RAD, 3, g); }, soft = photoreal ? softGround(lon * RAD, lat * RAD) : undefined;
+            if (soft !== undefined) { to(soft); } else { groundAt(lon * RAD, lat * RAD).then(to); }
+        }),
+        flying: function () { return leaving || !!flying; },
         locate: when(function () { locate(); }),
         space: when(function () { goToSpace(); }),
         north: when(function () { turnSmoothly(0, null); }),

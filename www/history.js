@@ -35,7 +35,8 @@
             paint();
         },
         undo: function () { step(done, undone, 'Undone'); },
-        redo: function () { step(undone, done, 'Redone'); }
+        redo: function () { step(undone, done, 'Redone'); },
+        top: function () { return done[done.length - 1] || null; } // the newest step: chat.js undoes what one answer did
     };
     undoButton.addEventListener('click', function () { this.blur(); H.undo(); });
     redoButton.addEventListener('click', function () { this.blur(); H.redo(); });

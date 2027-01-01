@@ -144,6 +144,7 @@
             var s = 0, w = 0; for (var i = 0; i < a.length; i++) { var d = (a[i][0] - x) * (a[i][0] - x) + (a[i][1] - y) * (a[i][1] - y) + 0.05; d = 1 / (d * Math.sqrt(d)); s += rest[i] * d; w += d; }
             return flat[0] + flat[1] * x + flat[2] * y + s / w;
         };
+        c.at = height; // build.js stands its buildings and roads on this sheet
         var rim = wider(metres(c.ring, c.x, c.y), 0.1), b = [1e9, 1e9, -1e9, -1e9]; rim.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; });
         var wide = Math.max(b[2] - b[0], b[3] - b[1]), step = Math.max(4, wide / 24), pts = rim.slice(), known = {}, tri = [], skirt = [];
         var half = function (i, j) { var k = i < j ? i + ',' + j : j + ',' + i; if (known[k] === undefined) { known[k] = pts.push([(pts[i][0] + pts[j][0]) / 2, (pts[i][1] + pts[j][1]) / 2]) - 1; } return known[k]; };
@@ -232,7 +233,7 @@
         if (busy || !ready() || putBack('building')) { return; }
         if (mine('area').length) { O.say('This area is already cleared', 3000); return; }
         busy = true; buttons.building.classList.add('Busy');
-        inAreas().then(function (found) {
+        return inAreas().then(function (found) {
             if (!found.length) { O.say('The map knows no building here. Use Clear selected area', 5000); return; }
             if (full(found.length)) { return; }
             var add = found.map(function (f) { return item('building', numbers(wider(tidy(metres(f.ring, f.x, f.y)), 2.5), f.x, f.y), f.x, f.y); }); // a little wider: Google's walls and roof edges stick out
@@ -260,6 +261,21 @@
             old = old.concat(changed); list = was; refresh(changed.concat(back));
         }
     });
-    window.Open_Earth_Clear = { area: area, building: building, buildings: inAreas, list: function () { return list; } };
+    window.Open_Earth_Clear = {
+        area: area, building: building, buildings: inAreas, list: function () { return list; },
+        // for the AI (ai-tools.js) and build.js
+        cleared: function (kind) { return mine(kind).length; }, putBack: putBack,
+        outline: function (ring) { // clears inside any outline, in map numbers; false when there is no room in the list
+            var one = shape(ring), x = (one.box[0] + one.box[2]) / 2, y = (one.box[1] + one.box[3]) / 2, p = tidy(metres(ring, x, y));
+            if (p.length < 3 || full(1)) { return false; }
+            var add = [item('area', numbers(p, x, y), x, y)]; list = list.concat(add); refresh(add, 'Clear land'); return true;
+        },
+        // the height of the sheet of ground laid in Google 3D: undefined when this place was not cleared, null while it is being measured
+        height: function (x, y) {
+            if (!O || !O.isGoogle()) { return undefined; }
+            var c = list.filter(function (c) { return x > c.box[0] && x < c.box[2] && y > c.box[1] && y < c.box[3] && F.inside(c, x, y); })[0];
+            return !c ? undefined : c.sheet && c.at ? c.at((x - c.x) * scale(c.y), (c.y - y) * scale(c.y)) : null;
+        }
+    };
     state();
 })();

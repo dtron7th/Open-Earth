@@ -54,9 +54,9 @@
     };
 
     // ================= getting it =================
-    var run = async function (a) {
+    var run = async function (a, signal) { // signal: stops it from outside (the AI chat)
         if (!AI.hasKey()) { waiting = a; error = ''; draw(); return; }
-        var ctl = new AbortController(); waiting = null; error = ''; job = { a: a, ctl: ctl, step: 'Reading the map\u2026' }; draw();
+        var ctl = new AbortController(); waiting = null; error = ''; job = { a: a, ctl: ctl, step: 'Reading the map\u2026' }; draw(); if (signal) { signal.addEventListener('abort', function () { ctl.abort(); }); }
         try {
             var got = await Promise.all([a.address || address(a.lon, a.lat, ctl.signal), a.buildings || a.find.catch(function () { return []; })]);
             a.address = got[0]; a.buildings = got[1]; if (ctl.signal.aborted) { throw new Error('Stopped.'); }
@@ -67,7 +67,7 @@
         } catch (e) { error = ctl.signal.aborted ? 'Stopped.' : e.message; waiting = !ctl.signal.aborted && !AI.hasKey() ? a : null; }
         job = null; draw();
     };
-    var get = function () {
+    var get = function (signal) {
         var areas = F.areas(), a = areas[0];
         if (!a) { say('Select an area first: press the Fields button on the map, then tap a field', 4500); return; }
         window.Open_Earth_Shell.showPanel('Price');
@@ -75,7 +75,12 @@
         if (job) { return; }
         var find = window.Open_Earth_Clear.buildings().then(function (l) { return l.sort(function (x, y) { return y.size - x.size; }).slice(0, 40).map(function (b) { return { footprint_m2: Math.round(b.size), height_m: b.h ? Math.round(b.h) : undefined, use: text(b.kind, 40) || undefined, name: text(b.name, 80) || undefined }; }); });
         find.catch(function () { /* answered in run() */ });
-        run({ id: a.id, name: a.name, lon: toLon(a.x), lat: toLat(a.y), m2: sizeOf(a.shapes), find: find });
+        return run({ id: a.id, name: a.name, lon: toLon(a.x), lat: toLat(a.y), m2: sizeOf(a.shapes), find: find }, signal);
+    };
+    var ask = async function (signal) { // for the AI (ai-tools.js): the finished estimate
+        if (job) { throw new Error('A price search is already running'); }
+        var a = F.areas()[0]; await get(signal); var p = list[0];
+        if (error || !p || p.id !== a.id) { throw new Error(error || 'No price was found for this place'); } return p;
     };
 
     // ================= the tab =================
@@ -110,6 +115,6 @@
     document.addEventListener('Open_Earth_Picked', function () { button.classList.toggle('Dim', F.areas().length !== 1); });
     button.addEventListener('click', function () { this.blur(); get(); });
     window.Open_Earth_History.add('price', { copy: function () { return list; }, put: function (was) { list = was; save(); draw(); } });
-    window.Open_Earth_Price = { get: get };
+    window.Open_Earth_Price = { get: function () { get(); }, ask: ask };
     button.classList.toggle('Dim', !F.areas().length); draw();
 })();

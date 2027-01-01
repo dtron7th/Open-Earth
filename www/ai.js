@@ -9,6 +9,7 @@
     var keep = function (k, v) { try { if (v) { localStorage.setItem(k, JSON.stringify(v)); } else { localStorage.removeItem(k); } } catch (e) { /* storage is off: kept until the app closes */ } };
     var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text !== undefined) { e.textContent = text; } return e; };
     var AI = window.Open_Earth_AI = { el: el };
+    var earth; // does the server know Open Earth's tools? unknown until it answers
     var me = read(KEY), use = { hour: { percent: 0, resetsAt: 0 }, week: { percent: 0, resetsAt: 0 } }, updated = 0;
     if (!me || !me.key) { me = null; }
     var changed = function () { document.dispatchEvent(new CustomEvent('Open_Earth_AI_Key')); };
@@ -37,7 +38,7 @@
         if (key.replace(/^XUAN|-/g, '').length !== 25) { throw new Error('That is not a whole Pro key. It looks like XUAN-A1B2C-\u2026 with five groups after XUAN.'); }
         var d = await (await send(key, 'GET', '/usage')).json();
         if (!d.plan || !d.plan.pro) { throw new Error(/past_due|unpaid/.test(d.plan && d.plan.status) ? 'This key is right, but the last Pro payment did not go through.' : 'This key is right, but its Pro plan has ended.'); }
-        me = { key: key }; keep(KEY, me); sync(d.usage); changed();
+        earth = (d.apps || []).indexOf('earth') >= 0; me = { key: key }; keep(KEY, me); sync(d.usage); changed();
     };
     var dropKey = function () { me = null; keep(KEY, null); sync({ hour: { percent: 0, resetsAt: 0 }, week: { percent: 0, resetsAt: 0 } }); updated = 0; changed(); };
     AI.hasKey = function () { return !!me; };
@@ -56,21 +57,22 @@
         return f;
     };
 
-    // one streamed answer: its blocks, and why it stopped
-    var listen = async function (r) {
+    // one streamed answer: its blocks, and why it stopped. ui (chat.js) gets the pieces as they come
+    var listen = async function (r, ui) {
+        var tell = function (name, a, b) { if (ui && ui[name]) { ui[name](a, b); } };
         var rd = r.body.getReader(), dec = new TextDecoder(), buf = '', out = { content: [], stop: null, box: null }, json = {}, over = false, n, i;
         var take = function (d) {
             var b = out.content[d.index], x = d.delta;
-            if (d.type === 'content_block_start') { b = out.content[d.index] = d.content_block; if (/tool_use$/.test(b.type)) { json[d.index] = ''; } }
+            if (d.type === 'content_block_start') { b = out.content[d.index] = d.content_block; if (/tool_use$/.test(b.type)) { json[d.index] = ''; } tell('start', b); }
             else if (d.type === 'content_block_delta' && b) {
-                if (x.type === 'text_delta') { b.text += x.text; }
+                if (x.type === 'text_delta') { b.text += x.text; tell('text', x.text); }
                 else if (x.type === 'input_json_delta') { json[d.index] = (json[d.index] || '') + x.partial_json; }
                 else if (x.type === 'thinking_delta') { b.thinking = (b.thinking || '') + (x.thinking || ''); }
                 else if (x.type === 'signature_delta') { b.signature = (b.signature || '') + x.signature; }
-                else if (x.type === 'citations_delta') { (b.citations = b.citations || []).push(x.citation); }
+                else if (x.type === 'citations_delta') { (b.citations = b.citations || []).push(x.citation); tell('cite', x.citation); }
             }
-            else if (d.type === 'content_block_stop' && b && json[d.index]) { try { b.input = JSON.parse(json[d.index]); } catch (e) { /* cut off */ } }
-            else if (d.type === 'message_start') { if (d.message.container) { out.box = d.message.container.id; } }
+            else if (d.type === 'content_block_stop' && b && json[d.index] !== undefined) { if (json[d.index]) { try { b.input = JSON.parse(json[d.index]); } catch (e) { b.input = {}; out.broken = true; } } tell('ready', b); }
+            else if (d.type === 'message_start') { var u = d.message.usage || {}; out.tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); if (d.message.container) { out.box = d.message.container.id; } }
             else if (d.type === 'message_delta') { if (x.stop_reason) { out.stop = x.stop_reason; } if (x.container) { out.box = x.container.id; } }
             else if (d.type === 'message_stop') { over = true; }
             else if (d.type === 'error') { throw new Error(d.error && d.error.type === 'edge' ? d.error.message : 'Claude had a problem. Try again.'); }
@@ -81,7 +83,7 @@
                 var ev = buf.slice(0, i), name = /^event: (.*)$/m.exec(ev), data = /^data: (.*)$/m.exec(ev); buf = buf.slice(i + 2);
                 if (!data) { continue; }
                 var d = JSON.parse(data[1]);
-                if (name && name[1] === 'edge_usage') { sync(d); } else if (!name || name[1] !== 'edge_start') { take(d); }
+                if (name && name[1] === 'edge_usage') { sync(d); } else if (name && name[1] === 'edge_start') { out.model = d.model; tell('model', d.label); } else { take(d); }
             }
         }
         if (!over) { throw new Error('The connection was lost.'); }
@@ -112,7 +114,7 @@
     };
     var get = function (k) { return use[k].resetsAt <= Date.now() ? { percent: 0, resetsAt: 0 } : { percent: Math.max(0, Math.min(100, use[k].percent)), resetsAt: use[k].resetsAt }; };
     var blocked = function () { return get('hour').percent >= 100 || get('week').percent >= 100; };
-    var refresh = function () { return me ? api('GET', '/usage').then(function (r) { return r.json(); }).then(function (d) { sync(d.usage); }).catch(function () { paint(); }) : Promise.resolve(); };
+    var refresh = function () { return me ? api('GET', '/usage').then(function (r) { return r.json(); }).then(function (d) { earth = (d.apps || []).indexOf('earth') >= 0; sync(d.usage); }).catch(function () { paint(); }) : Promise.resolve(); };
     var level = function (p) { return p >= 100 ? ' Full' : p >= 80 ? ' High' : ''; }, shown = function (p) { return p > 0 && p < 1 ? '<1' : String(Math.floor(p)); };
     var resets = function (k, u) {
         if (!u.resetsAt) { return 'Starts when you use the AI'; }
@@ -149,7 +151,7 @@
         box.appendChild(el('h4', '', 'Hourly usage')); box.appendChild(row('hour', 'Current session')); box.appendChild(el('div', 'Usage_Line'));
         box.appendChild(el('h4', '', 'Weekly usage')); box.appendChild(row('week', 'All AI')); box.appendChild(el('div', 'Usage_Line'));
         if (me) {
-            box.appendChild(el('p', 'Usage_Note', 'Open Earth and Xuan CAD use the same Pro key, so they share these limits. Price estimates count. Clearing land does not.'));
+            box.appendChild(el('p', 'Usage_Note', 'Open Earth and Xuan CAD use the same Pro key, so they share these limits. The AI chat and price estimates count. The buttons that clear land do not.'));
             out = el('button', 'Small_Button', 'Remove Pro key (ends in ' + me.key.slice(-5) + ')'); out.addEventListener('click', dropKey);
             foot.appendChild(el('span', 'Usage_Updated')); foot.appendChild(iconButton('Refresh', '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3.5v4.3h-4.3"/>', refresh));
             box.appendChild(foot); box.appendChild(out);
@@ -159,6 +161,9 @@
         }
         back.innerHTML = ''; back.appendChild(box); paint();
     };
+    // for the chat (chat.js)
+    AI.api = api; AI.listen = listen; AI.blocked = blocked; AI.refresh = refresh; AI.dropKey = dropKey;
+    AI.knowsEarth = function () { return earth; }; AI.keyEnd = function () { return me ? me.key.slice(-5) : ''; };
     AI.open = function () { back.hidden = false; draw(); refresh(); };
     AI.close = function () { var was = !back.hidden; back.hidden = true; return was; };
     document.addEventListener('Open_Earth_AI_Key', function () { if (!back.hidden) { draw(); } });

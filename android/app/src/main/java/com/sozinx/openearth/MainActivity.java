@@ -35,6 +35,8 @@ public class MainActivity extends BridgeActivity {
         });
         // one update file in Downloads instead of a new copy every update (see ApkUpdatePlugin)
         registerPlugin(ApkUpdatePlugin.class);
+        // pictures copied in another app, for the AI chat
+        registerPlugin(ClipImagePlugin.class);
         super.onCreate(savedInstanceState);
         fullScreen();
 
