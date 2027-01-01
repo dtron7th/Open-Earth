@@ -489,7 +489,7 @@
     // =====================================================================
     var keys = {}, keyTurn = 0, keyTilt = 0, keyX = 0, keyY = 0, keyZoom = 0, keyRise = 0;
     var zoomLeft = 0, zoomSpot = null;      // zoom still to be played out
-    var drag = null, throwing = null;       // mouse drag, and the glide after letting go
+    var drag = null;                        // mouse drag. There is no glide after letting go: on a slow tablet a short drag could spin the whole Earth
     var turnTo = null;                      // smooth turn to a heading and tilt
     var flying = false, flyEnd = null;      // flyEnd: where the flight will stop
     var fingers = new Map(), pinch = null;
@@ -498,11 +498,11 @@
 
     var stopAll = function () {
         trip++;
-        zoomLeft = 0; throwing = null; turnTo = null; keyTurn = keyTilt = keyX = keyY = keyZoom = keyRise = 0;
+        zoomLeft = 0; turnTo = null; keyTurn = keyTilt = keyX = keyY = keyZoom = keyRise = 0;
         if (flying) { flying = false; camera.cancelFlight(); readCamera(); }
     };
     var addZoom = function (amount, x, y) { // amount > 0 goes closer
-        trip++; throwing = null; turnTo = null;
+        trip++; turnTo = null;
         if (flying) { stopAll(); }
         if (!zoomSpot || Math.abs(zoomSpot.x - x) > 3 || Math.abs(zoomSpot.y - y) > 3 || Math.abs(zoomLeft) < 0.002) {
             zoomSpot = { x: x, y: y, T: pivotOrSpace(x, y) };
@@ -586,7 +586,7 @@
     var startDrag = function (e, at) {
         // left = move. Shift or wheel button = turn and tilt. Ctrl = look around. Right = zoom (up / down) or turn (left / right)
         var kind = e.button === 1 || (e.button === 0 && e.shiftKey) ? 'orbit' : e.button === 2 ? 'right' : e.ctrlKey || e.metaKey ? 'look' : 'pan';
-        drag = { kind: kind, id: e.pointerId, button: e.button, x: at.x, y: at.y, sx: at.x, sy: at.y, moved: false, trail: [], t: performance.now() };
+        drag = { kind: kind, id: e.pointerId, button: e.button, x: at.x, y: at.y, sx: at.x, sy: at.y, moved: false, t: performance.now() };
         if (kind === 'pan') {
             drag.T = pick(at.x, at.y);
             drag.d = drag.T ? C.Cartesian3.distance(drag.T, camera.positionWC) : Math.max(50, pose.h);
@@ -607,10 +607,7 @@
         if (!drag.moved && Math.hypot(at.x - drag.sx, at.y - drag.sy) < 3) { return; }
         if (!drag.moved) { drag.moved = true; box.classList.add('Open_Earth_Grabbing'); }
         if (drag.kind === 'pan') {
-            var lon = pose.lon, lat = pose.lat, now = performance.now();
             panTo(at.x, at.y);
-            drag.trail.push({ t: now, lon: C.Math.negativePiToPi(pose.lon - lon), lat: pose.lat - lat });
-            while (drag.trail.length && now - drag.trail[0].t > 100) { drag.trail.shift(); }
         } else if (drag.kind === 'orbit') { orbit(dx * 0.006, dy * 0.005, drag.T); }
         else if (drag.kind === 'look') {
             var k = camera.frustum.fovy / box.clientHeight;
@@ -625,21 +622,13 @@
     };
     var endDrag = function () {
         box.classList.remove('Open_Earth_Grabbing');
-        if (drag && drag.kind === 'pan' && drag.moved) {
-            var now = performance.now(), t = drag.trail.filter(function (s) { return now - s.t < 100; });
-            if (t.length > 1) { // let go while moving: the Earth keeps gliding
-                var ms = Math.max(16, now - t[0].t), lon = 0, lat = 0;
-                for (var i = 1; i < t.length; i++) { lon += t[i].lon; lat += t[i].lat; }
-                throwing = { lon: lon / ms, lat: lat / ms };
-            }
-        }
         drag = null;
     };
     // the button or finger is gone but its "up" never arrived (another window, a screenshot tool or a system gesture took it):
-    // let go of the Earth, without a glide
+    // let go of the Earth
     var letGo = function () {
         if (!drag && !pinch && !fingers.size) { return; }
-        fingers.clear(); pinch = null; drag = null; throwing = null;
+        fingers.clear(); pinch = null; drag = null;
         box.classList.remove('Open_Earth_Grabbing');
     };
 
@@ -656,7 +645,7 @@
             try { box.setPointerCapture(e.pointerId); } catch (x) { /* the pointer is already gone */ }
             if (e.pointerType === 'touch') {
                 fingers.set(e.pointerId, at);
-                if (fingers.size === 2) { endDrag(); throwing = null; startPinch(); return; }
+                if (fingers.size === 2) { endDrag(); startPinch(); return; }
                 if (fingers.size > 2) { return; }
             }
             if (e.button === 1) { e.preventDefault(); }
@@ -740,7 +729,7 @@
             var held = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1, '+': 1, '=': 1, '-': 1, '_': 1 };
             if (held[key]) {
                 if (!e.repeat) {
-                    throwing = null; turnTo = null; if (flying) { stopAll(); }
+                    turnTo = null; if (flying) { stopAll(); }
                     keys[key === '=' ? '+' : key === '_' ? '-' : key] = true;
                 }
                 keys.shift = e.shiftKey; keys.slow = e.altKey;
@@ -797,14 +786,6 @@
             if (Math.abs(zoomLeft) < 0.002) { part = zoomLeft; }
             zoomLeft -= part;
             if (!dolly(Math.exp(-part), zoomSpot.T, zoomSpot.x, zoomSpot.y)) { zoomLeft = 0; }
-            changed = true;
-        }
-        if (throwing) {
-            var ms = real * 1000;
-            pose.lon += throwing.lon * ms; pose.lat += throwing.lat * ms;
-            var fade = Math.exp(-real * (pose.h > 2e6 ? 3 : 6));
-            throwing.lon *= fade; throwing.lat *= fade;
-            if (Math.hypot(throwing.lon, throwing.lat) * R * 16 < pixelSize(Math.max(20, pose.h)) * 0.15) { throwing = null; }
             changed = true;
         }
         if (turnTo) {
@@ -2554,7 +2535,7 @@
         zoom: when(function (step) { var m = middle(); addZoom(step, m.x, m.y); }),
         // the camera as plain numbers (degrees, metres) to save a view, and going back to it
         view: function () { return { lon: pose.lon / RAD, lat: pose.lat / RAD, h: pose.h, heading: pose.heading / RAD, pitch: pose.pitch / RAD }; },
-        goToView: when(function (v) { Object.assign(pose, { lon: v.lon * RAD, lat: v.lat * RAD, h: v.h, heading: v.heading * RAD, pitch: v.pitch * RAD }); throwing = null; apply(); viewChanged(); }),
+        goToView: when(function (v) { Object.assign(pose, { lon: v.lon * RAD, lat: v.lat * RAD, h: v.h, heading: v.heading * RAD, pitch: v.pitch * RAD }); apply(); viewChanged(); }),
         flyToPoint: when(function (lon, lat, range) { goThere(lon * RAD, lat * RAD, range || 1200); }),
         flyToBox: when(function (w, s, e, n) { flyToArea(w * RAD, s * RAD, e * RAD, n * RAD); }),
         // layers: buildings, trees, labels, borders, heights
