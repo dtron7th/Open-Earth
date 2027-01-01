@@ -494,6 +494,7 @@
     var flying = false, flyEnd = null;      // flyEnd: where the flight will stop
     var fingers = new Map(), pinch = null;
     var cursor = null, lastRight = null;
+    var repeating = null;                   // the held key that repeats: when that stops without a key-up, the key-up got lost
     var trip = 0;                           // goes up with every new move: a flight still waiting for its place or ground height is then dropped
 
     var stopAll = function () {
@@ -714,13 +715,17 @@
             addZoom(-d * (e.ctrlKey ? 0.01 : 0.003) * (e.altKey ? 0.3 : 1), at.x, at.y);
         }, { passive: false });
 
-        var showing = function () { return win.classList.contains('Open_Earth_Open') && win.querySelector('.Open_Earth_Tab_World').classList.contains('Open_Earth_Tab_Active'); };
+        // the map is on screen and no window (Buy, AI usage, update) lies over it
+        var showing = function () { return win.querySelector('.Open_Earth_Tab_World').classList.contains('Open_Earth_Tab_Active') && !document.querySelector('.Update:not([hidden]), .Usage:not([hidden]), .Buy:not([hidden])'); };
+        var dropKeys = function () { keys = {}; repeating = null; };
         // keys work whenever the World tab is showing, but not while typing in the search bar
         document.addEventListener('keydown', function (e) {
+            repeating = null;
             if (!ready || !showing()) { return; }
             var tag = e.target && e.target.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA') { return; }
-            if (e.key === 'Escape' && (!help.hidden || !keyBox.hidden)) { help.hidden = keyBox.hidden = true; e.stopPropagation(); e.preventDefault(); return; }
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) { return; }
+            if (e.key === ' ' && (tag === 'BUTTON' || tag === 'A')) { return; } // the space bar presses the button that has the focus
+            if (e.key === 'Escape' && win.contains(keyBox) && !keyBox.hidden) { keyBox.hidden = true; e.stopPropagation(); e.preventDefault(); return; }
             var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
             if (e.ctrlKey || e.metaKey) {
                 if (key === 'i') { locate(); } else if (key === 'x') { goToSpace(); } else { return; }
@@ -728,10 +733,9 @@
             }
             var held = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1, '+': 1, '=': 1, '-': 1, '_': 1 };
             if (held[key]) {
-                if (!e.repeat) {
-                    turnTo = null; if (flying) { stopAll(); }
-                    keys[key === '=' ? '+' : key === '_' ? '-' : key] = true;
-                }
+                var name = key === '=' ? '+' : key === '_' ? '-' : key;
+                if (!e.repeat) { trip++; zoomLeft = 0; turnTo = null; if (flying) { stopAll(); } keys[name] = e.code || name; }
+                else if (keys[name]) { repeating = { name: name, at: performance.now() }; }
                 keys.shift = e.shiftKey; keys.slow = e.altKey;
             }
             else if (key === 'n') { turnSmoothly(0, null); }
@@ -740,25 +744,31 @@
             else if (key === 'o') { flat3d(); }
             else if (key === ' ') { stopAll(); }
             else if (key === '/') { searchInput.focus(); searchInput.select(); }
-            else if (key === '?') { help.hidden = !help.hidden; }
             else { return; }
             e.preventDefault();
         }, true);
         document.addEventListener('keyup', function (e) {
             if (e.key === 'Shift') { keys.shift = false; return; }
             if (e.key === 'Alt') { keys.slow = false; return; }
+            repeating = null;
             delete keys[e.key === '=' ? '+' : e.key === '_' ? '-' : e.key];
+            // the same key can have another name on the way up (Shift + a number pad arrow)
+            if (e.code) { Object.keys(keys).forEach(function (k) { if (keys[k] === e.code) { delete keys[k]; } }); }
         });
-        window.addEventListener('blur', function () { keys = {}; letGo(); });
+        window.addEventListener('blur', function () { dropKeys(); letGo(); });
+        document.addEventListener('visibilitychange', function () { if (document.hidden) { dropKeys(); letGo(); } });
+        document.addEventListener('focusin', function (e) { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { dropKeys(); } });
+        document.addEventListener('pointerdown', dropKeys, true); // a click or touch anywhere lets go of every key
     };
 
-    var ease = function (from, to, dt, speed) { var v = from + (to - from) * (1 - Math.exp(-dt * speed)); return Math.abs(v) < 1e-4 && !to ? 0 : v; };
+    var ease = function (from, to, dt, speed) { var v = from + (to - from) * (1 - Math.exp(-dt * speed)); return Math.abs(v) < 0.005 && !to ? 0 : v; };
     var lastTick = 0;
     var step = function (dt, real) { // real: the true time since the last frame, so zooms and glides don't last longer on a slow tablet
         var changed = false;
         if (flying) { readCamera(); viewChanged(); return; }
 
         // held keys speed up and slow down smoothly
+        if (repeating && performance.now() - repeating.at > 1500) { keys = {}; repeating = null; }
         var on = function (k) { return keys[k] ? 1 : 0; }, slow = keys.slow ? 0.25 : 1, shift = keys.shift;
         var ax = (on('ArrowRight') - on('ArrowLeft')) * slow, ay = (on('ArrowUp') - on('ArrowDown')) * slow, pg = (on('PageUp') - on('PageDown')) * slow;
         keyX = ease(keyX, shift ? 0 : ax, dt, 7); keyY = ease(keyY, shift ? 0 : ay, dt, 7);
