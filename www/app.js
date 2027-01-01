@@ -262,6 +262,8 @@
             { name: 'Open places', run: function () { showSide('Places'); } },
             { name: 'Open layers', run: function () { showSide('Layers'); } },
             { name: 'Open scan cities', run: function () { showSide('Scans'); } },
+            { name: 'Undo', hint: 'Ctrl Z', run: function () { window.Open_Earth_History.undo(); } },
+            { name: 'Redo', hint: 'Ctrl Y', run: function () { window.Open_Earth_History.redo(); } },
             { name: 'Clear selected area', run: function () { window.Open_Earth_Clear.area(); } },
             { name: 'Clear building in selected area', run: function () { window.Open_Earth_Clear.building(); } },
             { name: 'Get estimated price for property', run: function () { window.Open_Earth_Price.get(); } },

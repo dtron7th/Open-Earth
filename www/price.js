@@ -7,7 +7,7 @@
     var panel = document.querySelector('.Price'), button = document.querySelector('[data-action="price"]');
     var list = [], job = null, error = '', waiting = null; // job: the search that is running; waiting: the area that needs a Pro key first
     try { list = JSON.parse(localStorage.getItem(NAME) || '[]') || []; } catch (e) { list = []; }
-    var save = function () { try { localStorage.setItem(NAME, JSON.stringify(list)); } catch (e) { /* storage is full or off */ } };
+    var save = function (edit) { window.Open_Earth_History.note('price', edit); try { localStorage.setItem(NAME, JSON.stringify(list)); } catch (e) { /* storage is full or off */ } };
     var say = function (t, ms) { var o = window.Sozin_Open_Earth; if (o) { o.tools.say(t, ms); } };
     var toLat = function (y) { return Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI; }, toLon = function (x) { return (x - 0.5) * 360; };
     var whole = function (n) { return Math.round(n).toLocaleString('en-US'); };
@@ -63,7 +63,7 @@
             job.step = 'Searching online for prices\u2026 This can take a minute or two.'; draw();
             var r = await AI.lookup(question(a), ctl.signal), p = read(r.text, r.urls);
             p.id = a.id; p.name = a.name; p.lon = a.lon; p.lat = a.lat; p.m2 = a.m2; p.buildings = a.buildings; p.map = a.address; p.at = Date.now();
-            list = [p].concat(list.filter(function (o) { return o.id !== p.id; })).slice(0, 30); save();
+            list = [p].concat(list.filter(function (o) { return o.id !== p.id; })).slice(0, 30); save('Estimated price');
         } catch (e) { error = ctl.signal.aborted ? 'Stopped.' : e.message; waiting = !ctl.signal.aborted && !AI.hasKey() ? a : null; }
         job = null; draw();
     };
@@ -94,7 +94,7 @@
         if (p.sources.length) { c.appendChild(el('h4', '', 'Sources')); p.sources.forEach(function (u) { var d = el('div'); d.appendChild(linkTo(u, host(u))); c.appendChild(d); }); }
         row.appendChild(small('Go there', function () { window.Open_Earth_App.flyToPoint(p.lon, p.lat, Math.max(250, Math.sqrt(p.m2) * 3)); }));
         if (!job) { row.appendChild(small('Update', function () { run({ id: p.id, name: p.name, lon: p.lon, lat: p.lat, m2: p.m2, address: p.map, buildings: p.buildings }); })); }
-        row.appendChild(small('Delete', function () { list = list.filter(function (o) { return o !== p; }); save(); draw(); }));
+        row.appendChild(small('Delete', function () { list = list.filter(function (o) { return o !== p; }); save('Delete estimate'); draw(); }));
         c.appendChild(row); return c;
     };
     var draw = function () {
@@ -109,6 +109,7 @@
     document.addEventListener('Open_Earth_AI_Key', function () { if (AI.hasKey() && waiting) { run(waiting); } else { draw(); } });
     document.addEventListener('Open_Earth_Picked', function () { button.classList.toggle('Dim', F.areas().length !== 1); });
     button.addEventListener('click', function () { this.blur(); get(); });
+    window.Open_Earth_History.add('price', { copy: function () { return list; }, put: function (was) { list = was; save(); draw(); } });
     window.Open_Earth_Price = { get: get };
     button.classList.toggle('Dim', !F.areas().length); draw();
 })();

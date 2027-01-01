@@ -84,7 +84,9 @@
 
     // ---- coloured, merged and named fields, and those shaped by hand, are remembered ----
     var isKept = function (f) { return !!(f.color || f.group || f.hand || (f.pin && f.pin.name)); };
-    var save = function () {
+    // edit: the name of what the person just did, for undo; empty for selecting and for what the app does by itself
+    var save = function (edit, group) {
+        window.Open_Earth_History.note('fields', edit, group);
         try {
             var list = fields.filter(function (f) { return isKept(f); }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, p: f.pin ? [f.pin.id, f.pin.name, f.pin.x, f.pin.y] : 0, v: 2, cut: f.cut ? 1 : 0, e: f.hand ? 2 : f.exact ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
             localStorage.setItem(NAME, JSON.stringify(list));
@@ -484,7 +486,7 @@
         return best <= NEAR ? best : Infinity;
     };
     var sets = [], merged = {}; // the selection as sets of neighbours, and the merged shape of each set
-    var regroup = function () {
+    var regroup = function (edit) {
         var left = picks.slice(), gap = new Map();
         var between = function (a, b) { var m = gap.get(a); if (!m) { gap.set(a, m = new Map()); } if (!m.has(b)) { m.set(b, apart(a, b)); } return m.get(b); };
         sets = [];
@@ -521,7 +523,7 @@
             }, function (error) { console.warn('Open Earth: merging fields', error); });
         });
         merged = kept;
-        save(); draw(); show(); pinsOnMap();
+        save(edit); draw(); show(); pinsOnMap();
     };
     // what to paint: one shape for each merged set, the fields themselves until it is ready
     var shapes = function () {
@@ -560,7 +562,7 @@
             input.addEventListener('focus', function () { input.select(); });
             input.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { input.blur(); } });
             input.addEventListener('input', function () { var t = input.value.trim(); pin.name = t === 'ID-' + pin.id ? '' : t; pin.forAll = set.length > 1; pinsOnMap(); });
-            input.addEventListener('blur', function () { input.value = pinName(pin); save(); }); // an empty box goes back to the ID
+            input.addEventListener('blur', function () { input.value = pinName(pin); save('Pin name'); }); // an empty box goes back to the ID
             row.appendChild(b); row.appendChild(input); rows.appendChild(row);
         });
         pinLabel.textContent = sets.length > 1 ? 'Pins' : 'Pin';
@@ -614,7 +616,7 @@
             for (var i = 0; i < n; i++) { corners.push(corner(f, i, false)); corners.push(corner(f, i, true)); }
         });
     };
-    var reshape = function (f, ring) { f.hand = true; f.rings = [ring].concat(f.rings.slice(1)); measure(f); regroup(); };
+    var reshape = function (f, ring) { f.hand = true; f.rings = [ring].concat(f.rings.slice(1)); measure(f); regroup('Change shape'); };
     var dropCorner = function (f, i) {
         if (f.rings[0].length <= 6) { O.say('A field needs at least 3 points', 2500); return; }
         reshape(f, f.rings[0].filter(function (v, k) { return k >> 1 !== i; }));
@@ -672,7 +674,7 @@
         var drop = function (e) {
             if (!held || held.c !== c || held.id !== e.pointerId) { return; }
             var moved = held.moved, right = held.right, onto = held.onto; held = null; if (onto) { onto.el.classList.remove('Merge'); } c.el.classList.remove('Held'); cornerLine.setAttribute('points', '');
-            if (moved) { if (onto) { dropCorner(f, c.i); } else { measure(f); regroup(); } return; }
+            if (moved) { if (onto) { dropCorner(f, c.i); } else { measure(f); regroup('Move corner'); } return; }
             if (e.type !== 'pointerup') { return; }
             if (right) { if (!c.middle) { dropCorner(f, c.i); } return; }
             var twice = performance.now() - lastTap < 400; lastTap = performance.now();
@@ -720,7 +722,7 @@
     var togglePin = function (f) { // Shift + click on a pin: the whole area in or out
         var area = whole(f);
         picks = picks.indexOf(f) >= 0 ? picks.filter(function (o) { return area.indexOf(o) < 0; }) : picks.concat(area);
-        regroup();
+        regroup('Merge fields');
         if (picks.length && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
     };
     var movePins = function () { // after every picture of the Earth
@@ -741,10 +743,10 @@
             p.el.style.transform = 'translate(' + (at.x * k).toFixed(1) + 'px,' + (at.y * k).toFixed(1) + 'px) translate(-50%,-100%)';
         });
     };
-    var paint = function (color) {
+    var paint = function (color, group) {
         if (!picks.length) { return; }
         picks.forEach(function (f) { f.color = color; if (f.before) { f.before.color = color; } });
-        show(); drawSoon(); save(); pinsOnMap();
+        show(); drawSoon(); save('Color', group); pinsOnMap();
     };
     // a merged field is picked as a whole
     var whole = function (f) { return f.group ? [f].concat(fields.filter(function (o) { return o !== f && o.group === f.group; })) : [f]; };
@@ -764,7 +766,7 @@
                 picks.forEach(function (o) { if (o.pin === shared) { o.pin = o.before && o.before.pin !== shared ? o.before.pin : null; } });
             } else if (shared) { f.pin = old.pin && old.pin.id !== shared.id ? old.pin : newPin(); putPin(f.pin, f); }
         } else { picks = picks.concat(whole(f)); }
-        regroup();
+        regroup('Merge fields');
         if (picks.length && window.Open_Earth_Shell) { window.Open_Earth_Shell.showRight(); }
     };
     // the field under a tap; if that ground was not looked at yet, look first
@@ -802,7 +804,7 @@
     var deleteArea = function (set) {
         set.forEach(function (f) { if (f.hand) { f.hand = f.exact = false; } f.color = undefined; f.group = 0; f.pin = null; delete f.before; });
         picks = picks.filter(function (f) { return set.indexOf(f) < 0; });
-        regroup();
+        regroup('Delete area');
         O.say('Area deleted', 2500);
     };
     $('.Area_Delete').addEventListener('click', function () {
@@ -855,10 +857,10 @@
     });
     hue.addEventListener('input', function () { // full, bright colour of this hue
         var f = function (n) { var k = (n + hue.value / 30) % 12; return Math.round(255 * (0.55 - 0.45 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
-        paint('#' + f(0) + f(8) + f(4));
+        paint('#' + f(0) + f(8) + f(4), 'hue');
     });
     hex.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { hex.blur(); } });
-    hex.addEventListener('input', function () { var m = hex.value.trim().match(/^#?([0-9a-f]{6})$/i); if (m) { paint('#' + m[1].toLowerCase()); } });
+    hex.addEventListener('input', function () { var m = hex.value.trim().match(/^#?([0-9a-f]{6})$/i); if (m) { paint('#' + m[1].toLowerCase(), 'hex'); } });
     hex.addEventListener('blur', show);
 
     document.addEventListener('Open_Earth_Ready', function () { O = window.Sozin_Open_Earth.tools; C = window.Cesium; O.scene.postRender.addEventListener(movePins); O.scene.postRender.addEventListener(moveCorners); });
@@ -868,5 +870,30 @@
         areas: function () { // the selected areas, each with its pin, name and shape
             return sets.map(function (set) { var m = set.length > 1 && merged[set.key]; return { id: set.pin.id, name: pinName(set.pin), x: set.pin.x, y: set.pin.y, shapes: m ? [m] : set }; });
         } };
+    // ---- undo and redo (history.js): a copy of every field, its pin and the selection. Outlines are never changed in place, so they are shared ----
+    window.Open_Earth_History.add('fields', {
+        busy: function () { return !!(held && held.moved); },
+        copy: function () {
+            return { picks: picks.slice(), list: fields.map(function (f) { var p = f.pin; return { f: f, id: f.id, color: f.color, group: f.group, hand: f.hand, exact: f.exact, cut: f.cut, rings: f.rings, before: f.before, pin: p, name: p && p.name, x: p && p.x, y: p && p.y, all: p && p.forAll }; }) };
+        },
+        same: function (a, b) { // only what is kept counts, and group numbers change all the time
+            var key = function (s) {
+                var groups = {}, n = 0;
+                return s.list.filter(function (o) { return o.color || o.group || o.hand || o.name; }).map(function (o) { if (o.group && !groups[o.group]) { groups[o.group] = ++n; } return [o.id, o.color, groups[o.group] || 0, !!o.hand, o.hand ? o.rings[0].join() : '', o.pin && o.pin.id, o.name].join('|'); }).join('\n');
+            };
+            return key(a) === key(b);
+        },
+        put: function (s) {
+            closeMenu(); run++; busy = false; asked = []; if (!tracing) { button.classList.remove('Busy'); } // a tracing that is still running belongs to the old state
+            fields = s.list.map(function (o) {
+                var f = o.f; f.id = o.id; f.color = o.color; f.group = o.group; f.hand = o.hand; f.exact = o.exact; f.cut = o.cut; f.rings = o.rings; f.pin = o.pin;
+                if (o.before) { f.before = o.before; } else { delete f.before; }
+                if (o.pin) { o.pin.name = o.name; o.pin.x = o.x; o.pin.y = o.y; o.pin.forAll = o.all; }
+                return measure(f);
+            });
+            picks = on ? s.picks.slice() : [];
+            regroup();
+        }
+    });
     show();
 })();

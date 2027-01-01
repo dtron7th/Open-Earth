@@ -182,8 +182,8 @@
         O.scene.requestRender();
     };
     var old = [];
-    var refresh = function (items) { // after a change: items were added or taken away
-        save(); paintSoil(); cut(); measureGround();
+    var refresh = function (items, edit) { // after a change: items were added or taken away
+        window.Open_Earth_History.note('clear', edit); save(); paintSoil(); cut(); measureGround();
         items.forEach(function (c) { O.redraw(c.box); }); state();
     };
 
@@ -206,7 +206,7 @@
         return true;
     };
     var full = function (n) { if (list.length + n <= MOST) { return false; } O.say('Up to ' + MOST + ' places can be cleared. Put one back first', 5000); return true; };
-    var putBack = function (kind) { var was = mine(kind); if (!was.length) { return false; } take(was); refresh(was); O.say(kind === 'area' ? 'The area is back' : was.length > 1 ? was.length + ' buildings are back' : 'The building is back', 2500); return true; };
+    var putBack = function (kind) { var was = mine(kind); if (!was.length) { return false; } take(was); refresh(was, words[kind][1]); O.say(kind === 'area' ? 'The area is back' : was.length > 1 ? was.length + ' buildings are back' : 'The building is back', 2500); return true; };
     var area = function () {
         if (busy || !ready() || putBack('area')) { return; }
         var add = [], gone = mine('building'); // the buildings are part of the area
@@ -218,7 +218,7 @@
             });
         }); });
         if (!add.length || full(add.length - gone.length)) { return; }
-        take(gone); list = list.concat(add); refresh(add);
+        take(gone); list = list.concat(add); refresh(add, words.area[0]);
         O.say('Area cleared. Press the button again to put it back', 4000);
     };
     var inAreas = function () { // the mapped buildings that stand in the selected areas
@@ -236,7 +236,7 @@
             if (!found.length) { O.say('The map knows no building here. Use Clear selected area', 5000); return; }
             if (full(found.length)) { return; }
             var add = found.map(function (f) { return item('building', numbers(wider(tidy(metres(f.ring, f.x, f.y)), 2.5), f.x, f.y), f.x, f.y); }); // a little wider: Google's walls and roof edges stick out
-            list = list.concat(add); refresh(add);
+            list = list.concat(add); refresh(add, words.building[0]);
             O.say((add.length > 1 ? add.length + ' buildings' : 'Building') + ' cleared. Press the button again to put ' + (add.length > 1 ? 'them' : 'it') + ' back', 4000);
         }).catch(function (error) { console.warn('Open Earth: clear building', error); O.say('The building map could not be loaded. Check the internet connection', 5000); })
             .then(function () { busy = false; buttons.building.classList.remove('Busy'); });
@@ -253,6 +253,13 @@
         setInterval(function () { if (!document.hidden && O.isGoogle() && list.some(function (c) { return !c.h; })) { measureSoon(); } }, 1500);
     });
     document.addEventListener('Open_Earth_View', function () { if (O && (list.length || old.length)) { cut(); measureGround(); } }); // Scan city or Google 3D
+    window.Open_Earth_History.add('clear', {
+        copy: function () { return list; }, // the list is always replaced, never changed in place
+        put: function (was) {
+            var changed = list.filter(function (c) { return was.indexOf(c) < 0; }), back = was.filter(function (c) { return list.indexOf(c) < 0; });
+            old = old.concat(changed); list = was; refresh(changed.concat(back));
+        }
+    });
     window.Open_Earth_Clear = { area: area, building: building, buildings: inAreas, list: function () { return list; } };
     state();
 })();
