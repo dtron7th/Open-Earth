@@ -11,6 +11,7 @@
    with a finger) to take it away. A shape changed by hand is never traced over again.
    Right-click on a highlighted area (or on a pin) opens a small menu: Delete area.
    Colours are kept on this tablet, so a coloured field is still that colour the next time.
+   It works at every zoom: from far away the same model studies a bigger piece of ground, so a tap picks an island, a forest or a lake instead of a field.
    In Google 3D it works the same way: the fields are still found in the satellite photo, never in Google's own picture,
    and the highlight is laid over Google's 3D ground. */
 (function () {
@@ -23,7 +24,12 @@
     var O = null, C = null;                 // the engine's helpers, and Cesium
     var on = false, busy = false, run = 0, fields = [], picks = [], nextGroup = 1, nextId = 1, scanned = [], layer = null, oldLayers = [], drawTimer = null, failedAt = 0;
     var asked = [];                         // taps that are waiting for the fields to be found
+    var FARTHEST = 3e6;                     // metres: from farther away the whole globe is on screen
     var NEAR = 38;                          // fields closer than this (metres) are neighbours: a road with its ditches fits between
+
+    // how big the areas are that someone picks from here: 1 up to 6 km high, where fields are picked, then 2, 4, 8... Areas keep the scale they were picked at
+    var scaleNow = function () { return Math.pow(2, Math.max(0, Math.floor(Math.log2(Math.max(1, O.above()) / 3000)))); };
+    var scaleOf = function (f) { return f.scale || 1; };
 
     // ---- places are kept as map numbers from 0 to 1 (web mercator), like the photo tiles ----
     var RAD = Math.PI / 180;
@@ -88,12 +94,12 @@
     var save = function (edit, group) {
         window.Open_Earth_History.note('fields', edit, group);
         try {
-            var list = fields.filter(function (f) { return isKept(f); }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, p: f.pin ? [f.pin.id, f.pin.name, f.pin.x, f.pin.y] : 0, v: 2, cut: f.cut ? 1 : 0, e: f.hand ? 2 : f.exact ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
+            var list = fields.filter(function (f) { return isKept(f); }).slice(-KEEP).map(function (f) { return { n: f.id, c: f.color, g: f.group || 0, p: f.pin ? [f.pin.id, f.pin.name, f.pin.x, f.pin.y] : 0, v: 2, s: f.scale > 1 ? f.scale : undefined, cut: f.cut ? 1 : 0, e: f.hand ? 2 : f.exact ? 1 : 0, r: f.rings.map(function (p) { return p.map(function (v) { return Math.round(v * 1e9) / 1e9; }); }) }; });
             localStorage.setItem(NAME, JSON.stringify(list));
         } catch (e) { /* storage is full or off */ }
     };
     try {
-        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, group: s.g || 0, cut: !!s.cut || s.v !== 2, exact: !!s.e, hand: s.e === 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); nextGroup = Math.max(nextGroup, (s.g || 0) + 1);
+        (JSON.parse(localStorage.getItem(NAME) || '[]') || []).forEach(function (s) { fields.push(measure({ id: s.n, color: s.c, group: s.g || 0, scale: s.s || 1, cut: !!s.cut || s.v !== 2, exact: !!s.e, hand: s.e === 2, rings: s.r })); nextId = Math.max(nextId, s.n + 1); nextGroup = Math.max(nextGroup, (s.g || 0) + 1);
             if (s.p) { fields[fields.length - 1].pin = pinIds[s.p[0]] = pinIds[s.p[0]] || { id: String(s.p[0]), name: String(s.p[1] || ''), x: +s.p[2], y: +s.p[3] }; }
         });
         fields.forEach(function (f) { // areas from before there were pins
@@ -118,10 +124,10 @@
     Paint.prototype.requestImage = function (x, y, level) {
         var c = document.createElement('canvas'), n = Math.pow(2, level), k = 256 * n, x0 = x / n, y0 = y / n, pad = 4 / k;
         c.width = c.height = 256;
-        if (level < 11) { return Promise.resolve(c); }
         var g = c.getContext('2d');
         g.lineJoin = 'round';
         this.list.forEach(function (f) {
+            if (Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]) * k < 3) { return; } // too small to see from this far
             if (f.box[2] < x0 - pad || f.box[0] > x0 + 1 / n + pad || f.box[3] < y0 - pad || f.box[1] > y0 + 1 / n + pad) { return; }
             g.beginPath();
             f.rings.forEach(function (p) { for (var i = 0; i < p.length; i += 2) { g[i ? 'lineTo' : 'moveTo']((p[i] - x0) * k, (p[i + 1] - y0) * k); } g.closePath(); });
@@ -134,21 +140,23 @@
     var drawn = [];
     var clearOld = function () { oldLayers.splice(0).forEach(function (l) { O.scene.imageryLayers.remove(l, true); }); O.scene.requestRender(); };
     // ---- the same highlight in Google 3D, where there is no photo to lay tiles over: colour draped over the 3D ground ----
-    var drape = null, nextDrape = null, drapeRun = 0; // what shows now, and what is still being made
+    // from far away Google's ground is rough, so the colour reaches deeper and the lines are drawn on top
+    var drape = null, nextDrape = null, drapeRun = 0, drapeFar = 0; // what shows now, and what is still being made
     var dropDrape = function (d) { if (d) { d.forEach(function (p) { O.scene.primitives.remove(p); }); } };
     var points = function (p) { var out = []; for (var i = 0; i < p.length; i += 2) { out.push(C.Cartesian3.fromRadians((p[i] - 0.5) * 2 * Math.PI, toLat(p[i + 1]))); } return out; };
     var drawGoogle = function () {
         var mine = ++drapeRun;
         dropDrape(nextDrape); nextDrape = null;
         if (!on || !picks.length || !O.isGoogle()) { dropDrape(drape); drape = null; O.scene.requestRender(); return; }
-        var fills = [], lines = [];
+        var fills = [], lines = [], far = drapeFar = O.above() > 12000 ? O.above() : 0;
         shapes().forEach(function (f) {
             var color = C.Color.fromCssColorString(f.color || PLAIN), areas = [];
             f.rings.forEach(function (p) { // a ring inside another one is a hole in it
                 if (p.length < 6) { return; }
                 var pts = points(p), home = areas.filter(function (a) { return inside({ box: f.box, rings: [a.ring] }, p[0], p[1]); })[0];
                 if (home) { home.holes.push(new C.PolygonHierarchy(pts)); } else { areas.push({ ring: p, pts: pts, holes: [] }); }
-                lines.push(new C.GeometryInstance({ geometry: new C.GroundPolylineGeometry({ positions: pts, loop: true, width: 4 }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) } }));
+                if (far) { pts = pts.map(function (q) { var g = C.Cartographic.fromCartesian(q); return C.Cartesian3.fromRadians(g.longitude, g.latitude, (O.groundHeight(g.longitude, g.latitude) || 0) + 2); }); pts.push(pts[0]); }
+                lines.push(new C.GeometryInstance({ geometry: far ? new C.PolylineGeometry({ positions: pts, width: 4, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT }) : new C.GroundPolylineGeometry({ positions: pts, loop: true, width: 4 }), attributes: far ? { color: C.ColorGeometryInstanceAttribute.fromColor(color), depthFailColor: C.ColorGeometryInstanceAttribute.fromColor(color) } : { color: C.ColorGeometryInstanceAttribute.fromColor(color) } }));
             });
             areas.forEach(function (a) {
                 fills.push(new C.GeometryInstance({ geometry: new C.PolygonGeometry({ polygonHierarchy: new C.PolygonHierarchy(a.pts, a.holes) }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color.withAlpha(0.4)) } }));
@@ -157,7 +165,8 @@
         if (!fills.length) { return; }
         var look = function (o) { o.classificationType = C.ClassificationType.CESIUM_3D_TILE; o.allowPicking = false; return o; };
         nextDrape = [O.scene.primitives.add(new C.GroundPrimitive(look({ geometryInstances: fills, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true }) })))];
-        if (C.GroundPolylinePrimitive.isSupported(O.scene)) { nextDrape.push(O.scene.primitives.add(new C.GroundPolylinePrimitive(look({ geometryInstances: lines, appearance: new C.PolylineColorAppearance() })))); }
+        if (far) { nextDrape.push(O.scene.primitives.add(new C.Primitive({ geometryInstances: lines, allowPicking: false, appearance: new C.PolylineColorAppearance(), depthFailAppearance: new C.PolylineColorAppearance() }))); }
+        else if (C.GroundPolylinePrimitive.isSupported(O.scene)) { nextDrape.push(O.scene.primitives.add(new C.GroundPolylinePrimitive(look({ geometryInstances: lines, appearance: new C.PolylineColorAppearance() })))); }
         // the old highlight stays until the new one is ready, so nothing blinks
         var wait = function () {
             if (mine !== drapeRun) { return; }
@@ -201,7 +210,7 @@
     // the piece of ground on screen: [x0, y0, x1, y1], or null when it is too far away
     var ground = function () {
         var w = O.box.clientWidth, h = O.box.clientHeight, above = O.above(), pts = [], cam = O.scene.camera.positionWC;
-        if (above > 12000) { return null; }
+        if (above > FARTHEST) { return null; }
         for (var i = 0; i <= 4; i++) { for (var j = 0; j <= 4; j++) {
             var c = O.groundUnder(w * (0.02 + 0.24 * i), h * (0.02 + 0.24 * j));
             if (!c) { continue; }
@@ -292,12 +301,12 @@
     // study the ground around a place: side in metres
     var lookAt = function (x, y, side) {
         var world = 40075016.686 * Math.cos(toLat(y)), size = side / world, look = { key: 'look' + (++lookId), x: x - size / 2, y: y - size / 2, size: size, side: side, done: false };
-        var z = 17; while (z > 12 && world / 256 / Math.pow(2, z - 1) <= side / SIDE * 1.15) { z--; }
+        var z = 17; while (z > 1 && world / 256 / Math.pow(2, z - 1) <= side / SIDE * 1.15) { z--; }
         var paint = function (z) {
             var c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), n = Math.pow(2, z), s = SIDE / (size * n), jobs = [], missing = 0;
             c.width = c.height = SIDE; g.fillStyle = '#7c7468'; g.fillRect(0, 0, SIDE, SIDE); g.imageSmoothingQuality = 'high';
             for (var X = Math.floor(look.x * n); X < (look.x + size) * n; X++) { for (var Y = Math.floor(look.y * n); Y < (look.y + size) * n; Y++) {
-                (function (X, Y) { jobs.push(O.photoTile(z, X, Y).then(function (image) { // whole pixels, so no seams show between the tiles
+                (function (X, Y) { jobs.push(O.photoTile(z, (X % n + n) % n, Y).then(function (image) { // whole pixels, so no seams show between the tiles
                     var x0 = Math.round((X - look.x * n) * s), y0 = Math.round((Y - look.y * n) * s);
                     g.drawImage(image, x0, y0, Math.round((X + 1 - look.x * n) * s) - x0, Math.round((Y + 1 - look.y * n) * s) - y0); image.close();
                 }, function () { missing++; })); })(X, Y);
@@ -320,27 +329,27 @@
         });
         return best;
     };
-    var traceIn = function (look, x, y) {
-        return look.ready.then(function () { return askAi({ trace: look.key, x: (x - look.x) / look.size * SIDE, y: (y - look.y) / look.size * SIDE, metres: look.side / SIDE }); }).then(function (r) {
-            var f = r.ring && measure({ exact: true, rings: [r.ring.map(function (v, i) { return (i % 2 ? look.y : look.x) + v / SIDE * look.size; })] });
+    var traceIn = function (look, x, y, scale) { // the model's rules are about fields: on a bigger scale everything in them is that much bigger
+        return look.ready.then(function () { return askAi({ trace: look.key, x: (x - look.x) / look.size * SIDE, y: (y - look.y) / look.size * SIDE, metres: look.side / SIDE / scale }); }).then(function (r) {
+            var f = r.ring && measure({ exact: true, scale: scale, rings: [r.ring.map(function (v, i) { return (i % 2 ? look.y : look.x) + v / SIDE * look.size; })] });
             if (f) { f.edges = r.edges; }
             return f;
         });
     };
     // first the quick outline from the look that is there, then a closer look at just this field
     var trace = function (at, show) {
-        var step = function (side) {
+        var scale = at.scale, step = function (side) {
             var look = lookWith(at.x, at.y, side, 0.08) || lookAt(at.x, at.y, side);
-            return traceIn(look, at.x, at.y).then(function (f) {
-                if (f && f.edges && side < 5000) { return step(side * 2); } // the field is bigger than the photo
+            return traceIn(look, at.x, at.y, scale).then(function (f) {
+                if (f && f.edges && side < 5000 * scale) { return step(side * 2); } // the field is bigger than the photo
                 return f;
             });
         };
-        return step(NEARBY).then(function (first) {
+        return step(NEARBY * scale).then(function (first) {
             if (!first) { return null; }
             show(first);
-            var b = first.box, k = metresAt(first), side = Math.max(600, Math.min(5600, Math.max(b[2] - b[0], b[3] - b[1]) * k * 2.2));
-            return traceIn(lookAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, side), at.x, at.y).then(function (f) {
+            var b = first.box, k = metresAt(first), side = Math.max(600 * scale, Math.min(5600 * scale, Math.max(b[2] - b[0], b[3] - b[1]) * k * 2.2));
+            return traceIn(lookAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, side), at.x, at.y, scale).then(function (f) {
                 if (f && !(f.edges > first.edges) && shared(f, first) > 0.7 && shared(first, f) > 0.7) { show(f); }
                 return true;
             }, function () { return true; }); // the first outline is good too
@@ -351,7 +360,7 @@
         var f = own || fields.filter(function (o) { return shared(o, shape) > 0.7 && shared(shape, o) > 0.7; })[0];
         if (!f) { f = { id: nextId++ }; fields.push(f); }
         if (f.hand) { return f; } // its corners were put there by hand
-        f.rings = shape.rings; f.exact = true; f.cut = false; measure(f);
+        f.rings = shape.rings; f.scale = shape.scale; f.exact = true; f.cut = false; measure(f);
         // what the colour search made of the same ground goes; areas with a colour or a name of their own stay
         fields = fields.filter(function (o) {
             if (o === f || o.exact || (isKept(o) && !(f.group && o.group === f.group)) || shared(o, f) < 0.6) { return true; }
@@ -361,7 +370,7 @@
     };
     var traceTap = function (at, own) {
         var mine = run, f = own || null;
-        tracing++; button.classList.add('Busy'); if (!own) { O.say('Tracing the field...'); }
+        tracing++; button.classList.add('Busy'); if (!own) { O.say(at.scale > 1 ? 'Tracing the area...' : 'Tracing the field...'); }
         trace(at, function (shape) {
             if (mine !== run || !on) { return; }
             if (f && (f.hand || fields.indexOf(f) < 0)) { return; } // changed by hand or deleted in the meantime
@@ -370,7 +379,7 @@
             O.hush();
             if (at.shift) { if (picks.indexOf(f) < 0) { addOrRemove(f); } } else if (at.turn === taps) { choose(f); } else { save(); }
         }).then(function (found) {
-            if (!found && !own && mine === run && on) { O.say('No field found there', 2500); }
+            if (!found && !own && mine === run && on) { O.say(at.scale > 1 ? 'No clear area found there' : 'No field found there', 2500); }
         }).catch(function (error) {
             console.warn('Open Earth: tracing a field', error);
             if (mine !== run || !on || own) { return; }
@@ -381,37 +390,37 @@
     // the ground in the middle of the screen, ready for the first tap
     var lookAhead = function () {
         if (tracing) { return; }
-        var c = O.groundUnder(O.box.clientWidth / 2, O.box.clientHeight / 2), h = O.above(); if (!c || h > 5000) { return; }
-        var x = toX(c.longitude), y = toY(c.latitude);
-        if (looks.some(function (l) { return !l.done; }) || lookWith(x, y, NEARBY, 0.25)) { return; }
-        lookAt(x, y, NEARBY).ready.catch(function (error) { if (!error.photo && on) { console.warn('Open Earth: field model', error); aiBroken = true; if (!tracing && !busy) { scan(); } } }); // a waiting tap starts the search itself
+        var c = O.groundUnder(O.box.clientWidth / 2, O.box.clientHeight / 2), h = O.above(); if (!c || h > FARTHEST) { return; }
+        var x = toX(c.longitude), y = toY(c.latitude), side = NEARBY * scaleNow();
+        if (looks.some(function (l) { return !l.done; }) || lookWith(x, y, side, 0.25)) { return; }
+        lookAt(x, y, side).ready.catch(function (error) { if (!error.photo && on) { console.warn('Open Earth: field model', error); aiBroken = true; if (!tracing && !busy) { scan(); } } }); // a waiting tap starts the search itself
     };
 
     var scan = function () {
         if (!aiBroken) { lookAhead(); return; }
         var area = ground();
-        if (!area) { asked = []; O.say('Zoom in closer to pick a field', 4000); return; }
-        var mine = ++run, side = Math.max(area[2] - area[0], area[3] - area[1]), z = 17;
-        while (z > 13 && side * 256 * Math.pow(2, z) > 1500) { z--; }
+        if (!area) { asked = []; O.say('Zoom in a little to pick an area', 4000); return; }
+        var scale = scaleNow(), mine = ++run, side = Math.max(area[2] - area[0], area[3] - area[1]), z = 17;
+        while (z > 1 && side * 256 * Math.pow(2, z) > 1500) { z--; }
         var all = 256 * Math.pow(2, z), px = Math.floor(area[0] * all), py = Math.floor(area[1] * all), w = Math.ceil((area[2] - area[0]) * all), h = Math.ceil((area[3] - area[1]) * all);
         var metres = 40075016.686 * Math.cos(toLat((area[1] + area[3]) / 2)) / all;
         busy = true; button.classList.add('Busy');
         var c = document.createElement('canvas'); c.width = w; c.height = h;
         var g = c.getContext('2d', { willReadFrequently: true }), jobs = [], missing = 0;
         for (var x = Math.floor(px / 256); x * 256 < px + w; x++) { for (var y = Math.floor(py / 256); y * 256 < py + h; y++) {
-            (function (x, y) { jobs.push(O.photoTile(z, x, y).then(function (image) { g.drawImage(image, x * 256 - px, y * 256 - py); image.close(); }, function () { missing++; })); })(x, y);
+            (function (x, y) { jobs.push(O.photoTile(z, (x % (all / 256) + all / 256) % (all / 256), y).then(function (image) { g.drawImage(image, x * 256 - px, y * 256 - py); image.close(); }, function () { missing++; })); })(x, y);
         } }
-        Promise.all([mapMask(z, px, py, w, h, metres), Promise.all(jobs)]).then(function (got) {
+        Promise.all([scale > 1 ? new Uint8Array(w * h) : mapMask(z, px, py, w, h, metres), Promise.all(jobs)]).then(function (got) {
             if (missing > jobs.length / 3) { throw new Error('photo'); }
             var rgba = g.getImageData(0, 0, w, h).data, mask = got[0];
             for (var i = 0; i < mask.length; i++) { if (!rgba[i * 4 + 3]) { mask[i] = 1; } } // a photo that did not load
-            return find({ w: w, h: h, rgba: rgba, mask: mask, metres: metres }, [rgba.buffer, mask.buffer]);
+            return find({ w: w, h: h, rgba: rgba, mask: mask, metres: metres / scale }, [rgba.buffer, mask.buffer]);
         }).then(function (list) {
             busy = false; button.classList.remove('Busy');
             if (mine !== run || !on) { O.hush(); return; }
-            list = list || []; var fresh = list.map(function (f) { return measure({ cut: f.cut, rings: f.rings.map(function (p) { return p.map(function (v, i) { return (v + (i % 2 ? py : px)) / all; }); }) }); });
+            list = list || []; var fresh = list.map(function (f) { return measure({ cut: f.cut, scale: scale, rings: f.rings.map(function (p) { return p.map(function (v, i) { return (v + (i % 2 ? py : px)) / all; }); }) }); });
             var changed = join(fresh);
-            scanned.push({ area: area, z: z }); if (scanned.length > 40) { scanned.shift(); }
+            scanned.push({ area: area, z: z, scale: scale }); if (scanned.length > 40) { scanned.shift(); }
             if (changed) { regroup(); }
             if (asked.length) { O.hush(); asked.splice(0).forEach(function (tap) { pickAt(tap, true); }); }
         }).catch(function (error) {
@@ -460,10 +469,14 @@
         var a = ground(); if (!a) { return; }
         if (!aiBroken) { lookAhead(); return; }
         var x0 = a[0] + (a[2] - a[0]) * 0.14, x1 = a[2] - (a[2] - a[0]) * 0.14, y0 = a[1] + (a[3] - a[1]) * 0.14, y1 = a[3] - (a[3] - a[1]) * 0.14;
-        var known = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [(x0 + x1) / 2, (y0 + y1) / 2]].every(function (q) { return scanned.some(function (s) { return q[0] > s.area[0] && q[0] < s.area[2] && q[1] > s.area[1] && q[1] < s.area[3]; }); });
+        var scale = scaleNow(), known = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [(x0 + x1) / 2, (y0 + y1) / 2]].every(function (q) { return scanned.some(function (s) { return s.scale === scale && q[0] > s.area[0] && q[0] < s.area[2] && q[1] > s.area[1] && q[1] < s.area[3]; }); });
         if (!known) { scan(); }
     };
     setInterval(follow, 400);
+    setInterval(function () { // Google 3D: another height needs another highlight
+        if (!on || !O || !picks.length || !O.isGoogle() || (held && held.moved) || nextDrape || performance.now() - stillAt < 300) { return; }
+        var h = O.above(), far = h > 12000 ? h : 0; if (!far !== !drapeFar || (far && (far > drapeFar * 1.5 || far < drapeFar / 3))) { draw(); }
+    }, 600);
 
     // =====================================================================
     //  SELECTING SEVERAL, AND MERGING NEIGHBOURS
@@ -471,7 +484,7 @@
     var metresAt = function (f) { return 40075016.686 * Math.cos(toLat(f.box[1])); };
     // metres between the edges of two fields; Infinity when they are no neighbours
     var apart = function (a, b) {
-        var k = metresAt(a), far = NEAR / k, best = Infinity;
+        var k = metresAt(a), most = NEAR * Math.min(scaleOf(a), scaleOf(b)), far = most / k, best = Infinity;
         if (a.box[0] > b.box[2] + far || a.box[2] < b.box[0] - far || a.box[1] > b.box[3] + far || a.box[3] < b.box[1] - far) { return best; }
         [[a, b], [b, a]].forEach(function (ab) { // the shortest way between two outlines starts at a corner of one of them
             var p = ab[0].rings[0], q = ab[1].rings[0];
@@ -483,7 +496,7 @@
                 }
             }
         });
-        return best <= NEAR ? best : Infinity;
+        return best <= most ? best : Infinity;
     };
     var sets = [], merged = {}; // the selection as sets of neighbours, and the merged shape of each set
     var regroup = function (edit) {
@@ -514,9 +527,9 @@
             putPin(pin, set.reduce(function (a, b) { return b.size > a.size ? b : a; })); // until the merged shape is ready
             var k = metresAt(set[0]), b = [1, 1, 0, 0];
             set.forEach(function (f) { b = [Math.min(b[0], f.box[0]), Math.min(b[1], f.box[1]), Math.max(b[2], f.box[2]), Math.max(b[3], f.box[3])]; });
-            var m = Math.max(1.2, Math.max(b[2] - b[0], b[3] - b[1]) * k / 1500), s = k / m, edge = 6, key = set.key;
-            var gaps = set.map(function (f) { return set.map(function (o) { var d = f === o ? Infinity : Math.min(between(f, o), between(o, f)); return d === Infinity ? 0 : Math.min(NEAR + 8, d * 1.8 + 14) / m; }); });
-            merge({ w: Math.ceil((b[2] - b[0]) * s) + 2 * edge, h: Math.ceil((b[3] - b[1]) * s) + 2 * edge, metres: m, merge: { gaps: gaps, parts: set.map(function (f) { return f.rings[0].map(function (v, i) { return (v - b[i % 2]) * s + edge; }); }) } }).then(function (rings) {
+            var scale = Math.min.apply(null, set.map(scaleOf)), m = Math.max(1.2 * scale, Math.max(b[2] - b[0], b[3] - b[1]) * k / 1500), s = k / m, edge = 6, key = set.key;
+            var gaps = set.map(function (f) { return set.map(function (o) { var d = f === o ? Infinity : Math.min(between(f, o), between(o, f)); return d === Infinity ? 0 : Math.min((NEAR + 8) * scale, d * 1.8 + 14 * scale) / m; }); });
+            merge({ w: Math.ceil((b[2] - b[0]) * s) + 2 * edge, h: Math.ceil((b[3] - b[1]) * s) + 2 * edge, metres: m / scale, merge: { gaps: gaps, parts: set.map(function (f) { return f.rings[0].map(function (v, i) { return (v - b[i % 2]) * s + edge; }); }) } }).then(function (rings) {
                 if (!(key in merged) || !rings.length) { return; } // the selection changed in the meantime
                 merged[key] = measure({ rings: rings.map(function (p) { return p.map(function (v, i) { return (v - edge) / s + b[i % 2]; }); }) });
                 putPin(pin, merged[key]); save(); draw(); pinsOnMap();
@@ -541,8 +554,9 @@
         empty.querySelector('p').textContent = on ? 'Tap a field on the map to trace it. Shift + click selects more fields.' : 'Press the Fields button on the map, then tap a field.';
         if (!picks.length) { return; }
         var color = picks[0].color || PLAIN, mixed = picks.some(function (f) { return (f.color || PLAIN) !== color; });
-        title.textContent = picks.length === 1 ? 'Field ' + picks[0].id : sets.length === 1 ? 'Merged field' : picks.length + ' fields selected';
-        note.textContent = picks.length === 1 ? '' : sets.length === 1 ? picks.length + ' fields merged into one' : sets.some(function (s) { return s.length > 1; }) ? 'Neighbors are merged: ' + sets.length + ' separate areas' : '';
+        var word = picks.some(function (f) { return scaleOf(f) > 1; }) ? 'area' : 'field';
+        title.textContent = picks.length === 1 ? (word === 'area' ? 'Area ' : 'Field ') + picks[0].id : sets.length === 1 ? 'Merged ' + word : picks.length + ' ' + word + 's selected';
+        note.textContent = picks.length === 1 ? '' : sets.length === 1 ? picks.length + ' ' + word + 's merged into one' : sets.some(function (s) { return s.length > 1; }) ? 'Neighbors are merged: ' + sets.length + ' separate areas' : '';
         chip.style.background = mixed ? 'conic-gradient(' + picks.slice(0, 6).map(function (f) { return f.color || PLAIN; }).concat(color).join() + ')' : color;
         pinRows();
         if (document.activeElement !== hex) { hex.value = mixed ? 'Mixed' : color.toUpperCase(); }
@@ -592,7 +606,7 @@
                 p.el.addEventListener('wheel', function (e) { e.preventDefault(); O.box.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
                 layerBox.appendChild(p.el);
             }
-            p.pin = w.pin; p.field = w.field;
+            p.pin = w.pin; p.field = w.field; p.picked = w.picked;
             p.el.firstChild.textContent = pinName(w.pin);
             p.el.style.color = w.color;
             p.el.classList.toggle('On', w.picked);
@@ -691,7 +705,7 @@
     var cornerSpot = null;
     var moveCorners = function () { // after every picture of the Earth
         if (!corners.length) { return; }
-        var now = performance.now(), hide = O.above() > 12000, k = layerBox.clientWidth / O.box.clientWidth, w = O.box.clientWidth, h = O.box.clientHeight, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
+        var now = performance.now(), hide = O.above() > FARTHEST, k = layerBox.clientWidth / O.box.clientWidth, w = O.box.clientWidth, h = O.box.clientHeight, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
         corners.forEach(function (c) {
             var p = c.f.rings[0], n = p.length, a = 2 * c.i % n, b = (a + 2) % n, x = c.middle ? (p[a] + p[b]) / 2 : p[a], y = c.middle ? (p[a + 1] + p[b + 1]) / 2 : p[a + 1];
             c.at = null;
@@ -705,8 +719,13 @@
             if (at && at.x > -20 && at.y > -20 && at.x < w + 20 && at.y < h + 20) { c.at = [at.x * k, at.y * k]; }
         });
         var spots = {}; corners.forEach(function (c) { if (!c.middle) { spots[c.f.id + ':' + c.i] = c.at; } });
+        var crowded = {}; if (O.above() > 12000) { corners.forEach(function (c) { // no dots on an area that is only a speck from here
+            if (c.middle || crowded[c.f.id] !== undefined) { return; }
+            var l = [], n = c.f.rings[0].length / 2; for (var i = 0; i < n; i++) { if (spots[c.f.id + ':' + i]) { l.push(spots[c.f.id + ':' + i]); } }
+            crowded[c.f.id] = l.length === n && [0, 1].every(function (d) { var v = l.map(function (p) { return p[d]; }); return Math.max.apply(null, v) - Math.min.apply(null, v) < 50; });
+        }); }
         corners.forEach(function (c) {
-            var show = !!c.at;
+            var show = !!c.at && !crowded[c.f.id];
             if (show && c.middle) { // only where there is room for it, and not while a corner is moving
                 var n = c.f.rings[0].length / 2, a = spots[c.f.id + ':' + c.i], b = spots[c.f.id + ':' + (c.i + 1) % n];
                 show = !(held && held.moved) && !!a && !!b && Math.hypot(a[0] - b[0], a[1] - b[1]) > 70;
@@ -727,10 +746,10 @@
     };
     var movePins = function () { // after every picture of the Earth
         var ids = Object.keys(pinEls); if (!ids.length) { return; }
-        var now = performance.now(), hide = O.above() > 60000, k = layerBox.clientWidth / O.box.clientWidth, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
+        var now = performance.now(), above = O.above(), k = layerBox.clientWidth / O.box.clientWidth, seen = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, O.scene.camera.positionWC);
         ids.forEach(function (id) {
             var p = pinEls[id], at = null;
-            if (!hide) {
+            if (above < 60000 || (above < FARTHEST && (p.picked || above < 60000 * scaleOf(p.field)))) {
                 if (!p.heightAt || now - p.heightAt > 1000) { // the ground gets finer while it loads
                     var g = new C.Cartographic((p.x - 0.5) * 2 * Math.PI, toLat(p.y)), h = O.groundHeight(g.longitude, g.latitude);
                     if (h !== undefined) { p.height = h; }
@@ -772,9 +791,13 @@
     // the field under a tap; if that ground was not looked at yet, look first
     var taps = 0; // the last tap decides what is highlighted, also when an earlier one takes longer
     var pickAt = function (at, looked) {
-        var hit = null;
+        var hit = null; if (!at.scale) { at.scale = scaleNow(); }
+        var fits = function (f) { // a speck from here, or so big that this place is only a bit of it: that is not what was meant
+            var wide = Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]) * metresAt(f), least = at.scale > 1 ? NEARBY * at.scale / 40 : 0;
+            return wide >= least && (scaleOf(f) <= at.scale || wide < NEARBY * at.scale * 4.5);
+        };
         fields.forEach(function (f) { // an exact outline goes before one from the colour search
-            if (inside(f, at.x, at.y) && (!hit || (f.exact ? 1 : 0) > (hit.exact ? 1 : 0) || (!f.exact === !hit.exact && f.size < hit.size))) { hit = f; }
+            if (inside(f, at.x, at.y) && fits(f) && (!hit || (f.exact ? 1 : 0) > (hit.exact ? 1 : 0) || (!f.exact === !hit.exact && f.size < hit.size))) { hit = f; }
         });
         if (hit && !hit.exact && !aiBroken && !isKept(hit) && picks.indexOf(hit) < 0) { hit = null; } // trace it properly
         if (!looked) { at.turn = ++taps; }
@@ -784,11 +807,11 @@
             if (!hit.exact && !aiBroken && picks.indexOf(hit) >= 0) { traceTap(at, hit); } // from before the exact tracing: it gets its exact outline now
             return;
         }
-        var seen = scanned.some(function (s) { return at.x > s.area[0] && at.x < s.area[2] && at.y > s.area[1] && at.y < s.area[3]; });
+        var seen = scanned.some(function (s) { return s.scale === at.scale && at.x > s.area[0] && at.x < s.area[2] && at.y > s.area[1] && at.y < s.area[3]; });
         if (!at.shift) { choose(null); } // a Shift + click beside a field keeps the selection
         if (!aiBroken && !looked) { traceTap(at); return; }
-        if (looked || (seen && !busy)) { O.say('No field found there', 2500); return; }
-        asked.push(at); O.say('Finding the field...');
+        if (looked || (seen && !busy)) { O.say(at.scale > 1 ? 'No clear area found there' : 'No field found there', 2500); return; }
+        asked.push(at); O.say(at.scale > 1 ? 'Finding the area...' : 'Finding the field...');
         if (!busy) { scan(); }
     };
     // ---- the right-click menu ----
@@ -833,10 +856,10 @@
 
     var toggle = function () {
         if (!O) { return; }
-        if (!on && !ground()) { O.say('Zoom in closer to pick a field', 4000); return; }
+        if (!on && !ground()) { O.say('Zoom in a little to pick an area', 4000); return; }
         on = !on; closeMenu();
         button.classList.toggle('On', on); button.setAttribute('aria-pressed', on);
-        if (on) { clearTimeout(aiRest); failedAt = 0; O.say('Tap a field to trace it. Shift + click selects more', 4000); scan(); stillAt = 0; } else { restAi(); run++; busy = false; button.classList.remove('Busy'); picks = []; sets = []; asked = []; O.hush(); draw(); }
+        if (on) { clearTimeout(aiRest); failedAt = 0; O.say(scaleNow() > 1 ? 'Tap an area to trace it, like an island or a forest. Zoom in for single fields' : 'Tap a field to trace it. Shift + click selects more', 4000); scan(); stillAt = 0; } else { restAi(); run++; busy = false; button.classList.remove('Busy'); picks = []; sets = []; asked = []; O.hush(); draw(); }
         show(); pinsOnMap();
     };
     button.addEventListener('click', function () { toggle(); this.blur(); });

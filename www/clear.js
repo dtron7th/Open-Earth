@@ -206,6 +206,7 @@
     var ready = function () {
         if (!O) { return false; }
         if (!F.areas().length) { O.say('Select an area first: press the Fields button on the map, then tap a field', 4500); return false; }
+        if (F.areas().some(function (a) { return a.shapes.some(function (s) { return Math.max(s.box[2] - s.box[0], s.box[3] - s.box[1]) * scale((s.box[1] + s.box[3]) / 2) > 8000; }); })) { O.say('This area is too big to clear. Zoom in and pick a smaller one', 5000); return false; }
         if (!owned()) { O.say('Buy this area first: press the Buy button on the map', 4500); return false; }
         return true;
     };
@@ -228,6 +229,7 @@
     var inAreas = function (areas) { // the mapped buildings that stand in these areas, or in the selected ones
         var shapes = [], b = [1, 1, 0, 0]; (areas || F.areas()).forEach(function (a) { shapes = shapes.concat(a.shapes); });
         shapes.forEach(function (s) { b = [Math.min(b[0], s.box[0]), Math.min(b[1], s.box[1]), Math.max(b[2], s.box[2]), Math.max(b[3], s.box[3])]; });
+        if ((b[2] - b[0]) * (b[3] - b[1]) * 268435456 > 60) { return Promise.resolve([]); } // an area picked from far away: too many buildings to load
         return O.footprints(b).then(function (all) {
             return all.filter(function (f) { var s = shape(f.ring); f.size = s.size * Math.pow(scale(f.y), 2); return f.size > 6 && shapes.some(function (a) { return F.shared(s, a) > 0.5; }); });
         });

@@ -408,8 +408,9 @@
     window.Open_Earth_History.add('build', { copy: function () { return list; }, put: function (was) { list = was; save(); quiet = 12; asked = false; soon(); draw(); document.dispatchEvent(new CustomEvent('Open_Earth_Built')); } });
     document.addEventListener('Open_Earth_Ready', function () {
         O = window.Sozin_Open_Earth.tools; C = window.Cesium;
-        // painted ground looks for the terrain between two heights. Scan city counts from the sea, the library's table from the ellipsoid: make room for the difference
-        var T = C.ApproximateTerrainHeights, was = T && T.getMinimumMaximumHeights; if (was) { T.getMinimumMaximumHeights = function () { var r = was.apply(T, arguments); return { minimumTerrainHeight: r.minimumTerrainHeight - 150, maximumTerrainHeight: r.maximumTerrainHeight + 150 }; }; }
+        // painted ground looks for the terrain between two heights. Scan city counts from the sea, the library's table from the ellipsoid: make room for the difference.
+        // From far away Google's ground is rough: more room
+        var T = C.ApproximateTerrainHeights, was = T && T.getMinimumMaximumHeights; if (was) { T.getMinimumMaximumHeights = function () { var r = was.apply(T, arguments), h = O.isGoogle() ? O.above() : 0, more = h > 12000 ? Math.min(30000, h * 0.04) : 150; return { minimumTerrainHeight: r.minimumTerrainHeight - more, maximumTerrainHeight: r.maximumTerrainHeight + more }; }; }
         quiet = 12; soon(); O.scene.globe.tileLoadProgressEvent.addEventListener(function (left) { if (!left && list.length) { soon(100); } });
         setInterval(function () { if (!document.hidden && list.length) { soon(); } }, 2000);
     });

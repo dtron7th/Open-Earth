@@ -339,7 +339,7 @@
     // Asking the 3D city itself means testing every triangle in it, far too slow to do for each name and each frame.
     var softGrids = new Map();
     var softGround = function (lon, lat) { // undefined while its height picture is on its way
-        var z = pose.h < 4000 ? 12 : pose.h < 12000 ? 10 : 8, n = Math.pow(2, z), x = lonToX(lon, z), y = latToY(lat, z), X = Math.floor(x), Y = Math.floor(y), key = z + '/' + X + '/' + Y, t = softGrids.get(key);
+        var z = pose.h < 4000 ? 12 : pose.h < 12000 ? 10 : pose.h < 200000 ? 8 : 5, n = Math.pow(2, z), x = lonToX(lon, z), y = latToY(lat, z), X = Math.floor(x), Y = Math.floor(y), key = z + '/' + X + '/' + Y, t = softGrids.get(key);
         if (!t) {
             t = { grid: null }; softGrids.set(key, t);
             if (softGrids.size > 60) { softGrids.delete(softGrids.keys().next().value); }

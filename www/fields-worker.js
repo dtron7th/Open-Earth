@@ -273,6 +273,9 @@ var findFields = function (job) {
                 } }
             }
         }
+        // the strip may reach the rim of the picture, and the walk around the outside needs free pixels there
+        for (x = 0; x < w; x++) { sum[x] = sum[(h - 1) * w + x] = 0; }
+        for (y = 0; y < h; y++) { sum[y * w] = sum[y * w + w - 1] = 0; }
         return outline(sum, w, h, MIN_AREA * 2).map(straight);
     }
 
